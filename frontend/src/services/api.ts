@@ -1,15 +1,18 @@
 /**
- * API service — handles REST communication with the FastAPI backend.
+ * API service — handles REST communication with the FastAPI backend (W5-1, W5-4, W5-5, W5-7).
  */
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
-
 import type {
+  GraphData,
+  GraphNodeDetail,
+  ResearchReportResponse,
+  ResearchResumeRequest,
+  ResearchSessionStatusResponse,
   ResearchStartRequest,
   ResearchStartResponse,
-  ResearchResumeRequest,
-  GraphData,
 } from "../types/research";
+
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
 
 class ApiService {
   private baseUrl: string;
@@ -18,27 +21,30 @@ class ApiService {
     this.baseUrl = baseUrl;
   }
 
-  private async request<T>(
-    endpoint: string,
-    options: RequestInit = {}
-  ): Promise<T> {
+  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const response = await fetch(`${this.baseUrl}${endpoint}`, {
+      ...options,
       headers: {
         "Content-Type": "application/json",
         ...options.headers,
       },
-      ...options,
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: "Unknown error" }));
-      throw new Error(error.detail || `HTTP ${response.status}`);
+      const error = await response.json().catch(() => ({ detail: `HTTP ${response.status}` }));
+      const detail =
+        typeof error.detail === "string"
+          ? error.detail
+          : Array.isArray(error.detail)
+            ? error.detail.map((d: { msg?: string }) => d.msg).join("; ")
+            : `HTTP ${response.status}`;
+      throw new Error(detail);
     }
 
     return response.json();
   }
 
-  /** POST /research/start — Start a new research session */
+  /** POST /research/start */
   async startResearch(data: ResearchStartRequest): Promise<ResearchStartResponse> {
     return this.request<ResearchStartResponse>("/research/start", {
       method: "POST",
@@ -46,8 +52,11 @@ class ApiService {
     });
   }
 
-  /** POST /research/upload-pdf — Upload a PDF file */
-  async uploadPdf(sessionId: string, file: File): Promise<{ file_id: string; status: string }> {
+  /** POST /research/upload-pdf */
+  async uploadPdf(
+    sessionId: string,
+    file: File
+  ): Promise<{ file_id: string; filename: string; size_bytes: number; status: string }> {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("session_id", sessionId);
@@ -58,39 +67,63 @@ class ApiService {
     });
 
     if (!response.ok) {
-      throw new Error("Failed to upload PDF");
+      const err = await response.json().catch(() => ({ detail: "Upload PDF thất bại" }));
+      throw new Error(err.detail || "Upload PDF thất bại");
     }
 
     return response.json();
   }
 
-  /** POST /research/{sessionId}/resume — Send HITL decision */
+  /** GET /research/{sessionId} */
+  async getStatus(sessionId: string): Promise<ResearchSessionStatusResponse> {
+    return this.request<ResearchSessionStatusResponse>(`/research/${sessionId}`);
+  }
+
+  /** POST /research/{sessionId}/resume */
   async resumeResearch(
     sessionId: string,
     data: ResearchResumeRequest
-  ): Promise<{ status: string }> {
-    return this.request(`/research/${sessionId}/resume`, {
+  ): Promise<ResearchSessionStatusResponse> {
+    return this.request<ResearchSessionStatusResponse>(`/research/${sessionId}/resume`, {
       method: "POST",
       body: JSON.stringify(data),
     });
   }
 
-  /** GET /research/{sessionId}/graph — Fetch knowledge graph data */
-  async getKnowledgeGraph(sessionId: string): Promise<GraphData> {
-    return this.request<GraphData>(`/research/${sessionId}/graph`);
+  /** POST /research/{sessionId}/cancel */
+  async cancelResearch(sessionId: string): Promise<ResearchSessionStatusResponse> {
+    return this.request<ResearchSessionStatusResponse>(`/research/${sessionId}/cancel`, {
+      method: "POST",
+    });
   }
 
-  /** GET /research/{sessionId}/export — Download report */
-  async exportReport(sessionId: string, format: "md" | "pdf" | "docx"): Promise<Blob> {
+  /** GET /research/{sessionId}/report */
+  async getReport(sessionId: string): Promise<ResearchReportResponse> {
+    return this.request<ResearchReportResponse>(`/research/${sessionId}/report`);
+  }
+
+  /** GET /research/{sessionId}/export?format=md|pdf|bib */
+  async exportReport(sessionId: string, format: "md" | "pdf" | "bib"): Promise<Blob> {
     const response = await fetch(
       `${this.baseUrl}/research/${sessionId}/export?format=${format}`
     );
 
     if (!response.ok) {
-      throw new Error("Export failed");
+      const err = await response.json().catch(() => ({ detail: "Xuất báo cáo thất bại" }));
+      throw new Error(err.detail || "Xuất báo cáo thất bại");
     }
 
     return response.blob();
+  }
+
+  /** GET /research/{sessionId}/graph */
+  async getKnowledgeGraph(sessionId: string): Promise<GraphData> {
+    return this.request<GraphData>(`/research/${sessionId}/graph`);
+  }
+
+  /** GET /graph/node/{nodeId} */
+  async getGraphNodeDetail(nodeId: string): Promise<GraphNodeDetail> {
+    return this.request<GraphNodeDetail>(`/graph/node/${encodeURIComponent(nodeId)}`);
   }
 }
 

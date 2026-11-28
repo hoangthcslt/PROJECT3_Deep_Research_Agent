@@ -1,0 +1,20 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "SourceCurationModal / ReportView"
+control API as "FastAPI"
+participant LLM as "Gemini 2.5 Flash"
+database PG as "PostgreSQL"
+U -> UI : Bấm "Không thích" trên một nguồn (kèm lý do, tùy chọn)
+UI -> API : POST /me/feedback {source_id, reason}
+API -> PG : Đọc metadata nguồn (domain, loại, tier)
+opt Lý do là văn bản tự do
+  API -> LLM : Chuẩn hóa thành quy tắc (domain / pattern / type)
+  LLM --> API : rule
+end
+API -> API : Kiểm tra quy tắc không quá rộng (xác nhận nếu cần)
+API -> PG : UPDATE user_preferences (negative_domains, disliked_patterns, ...)
+API --> UI : 200 + quy tắc đã học
+UI --> U : "Đã ghi nhớ" + nút Hoàn tác
+@enduml

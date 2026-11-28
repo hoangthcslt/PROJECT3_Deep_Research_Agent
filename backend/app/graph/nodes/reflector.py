@@ -1,140 +1,125 @@
 """
 Node 6: Reflector & Gap Analyzer
-Evaluates collected findings against the research plan to identify
-knowledge gaps and decide whether to loop or proceed to synthesis.
+Evaluates research coverage per sub-question with structured scoring,
+computes aggregate mathematical coverage_score, logs knowledge gaps, and manages loop iteration.
 
-Maps from brainstorm: agent_flow_state_machine.md (Node 6)
-           + system_prompt_api_schema.md (Reflector Prompt).
+Spec compliance:
+- docs/spec/00_overview.md (Coverage Score >= 0.75, loop < 3)
+- docs/spec/01_use_cases.md (UC-06)
+- docs/plan.md (W4-4)
 """
 
+from __future__ import annotations
+
 import logging
-from typing import Any, Dict
+from typing import Any
 
-from langchain_google_genai import ChatGoogleGenerativeAI
-
-from app.config import settings
 from app.graph.state import DeepResearchState
+from app.models.budget import SessionBudget
 from app.models.schemas import KnowledgeGap
+from app.prompts.reflector_v1 import (
+    REFLECTOR_SYSTEM_PROMPT,
+    ReflectorResult,
+    build_reflector_prompt,
+)
+from app.services.llm_service import LLMService
+from app.services.llm_service import llm_service as default_llm_service
 
 logger = logging.getLogger(__name__)
 
-REFLECTOR_SYSTEM_PROMPT = """[ROLE]
-Bạn là Chuyên gia Thẩm định Nghiên cứu (Peer Reviewer & Critical Thinker).
-Nhiệm vụ của bạn là đọc các phát hiện hiện có, đối chiếu với Kế hoạch ban đầu và tìm ra các "Lỗ hổng Tri thức" (Knowledge Gaps).
 
-[RULES]
-1. Đánh giá khách quan: Các câu hỏi nghiên cứu đã có số liệu hoặc luận điểm chứng minh rõ ràng chưa?
-2. Phát hiện mâu thuẫn: Có bài viết nào đưa ra kết luận trái ngược với bài khác không?
-3. Tính toán "Coverage Score" (0.0 - 1.0):
-   - Nếu Coverage Score >= 0.8: Đặt "has_enough_info" = True, không tạo thêm sub-questions mới.
-   - Nếu Coverage Score < 0.8: Chỉ ra chính xác khía cạnh nào còn thiếu và sinh ra tối đa 2 search queries bổ sung.
-4. CẢNH BÁO: Không được tự bịa ra thông tin để lấp lỗ hổng. Nếu tài liệu không nói, phải coi là "chưa có dữ liệu".
-
-[OUTPUT FORMAT]
-Return JSON with:
-{
-  "coverage_score": float (0.0-1.0),
-  "has_enough_info": boolean,
-  "summary": "Brief assessment of current knowledge state",
-  "contradictions": ["List of contradictions found between sources"],
-  "knowledge_gaps": [
-    {
-      "missing_aspect": "What is missing",
-      "suggested_query": "Search query to fill the gap (in English)",
-      "target_source": "academic" or "web"
-    }
-  ]
-}
-"""
-
-
-async def reflector_node(state: DeepResearchState) -> Dict[str, Any]:
+async def reflector_node(
+    state: DeepResearchState,
+    *,
+    llm: LLMService | None = None,
+    budget: SessionBudget | None = None,
+) -> dict[str, Any]:
     """
-    Evaluate collected findings against the research plan.
-    Outputs knowledge gaps and increments loop counter.
+    Rigorously evaluate collected findings against approved sub-questions.
+    Computes mathematical coverage score and extracts targeted knowledge gaps.
     """
-    logger.info("🪞 Reflector: Evaluating research coverage...")
+    if state.get("status") in ("FAILED", "CANCELLED"):
+        return {}
 
-    research_question = state["research_question"]
-    research_plan = state.get("research_plan", [])
-    findings = state.get("extracted_findings", [])
+    logger.info("🪞 Reflector: Evaluating research coverage and gaps...")
+
+    research_question = state.get("research_question", "")
+    sub_questions = state.get("research_plan", [])
+    findings = list(state.get("findings") or state.get("extracted_findings") or [])
     loop_count = state.get("loop_count", 0)
+    max_loops = state.get("max_loops", 3)
 
-    # ── Build context for LLM evaluation ──
-    plan_summary = "\n".join([
-        f"- [{sq.target_source}] {sq.question}" for sq in research_plan
-    ])
-    findings_summary = "\n".join([
-        f"- [Confidence: {f.confidence_score:.1f}] {f.claim} (Sources: {', '.join(f.source_ids)})"
+    service = llm or default_llm_service
+
+    # Build concise findings summary
+    findings_lines = [
+        f"- [Confidence: {f.confidence_score:.2f}] (Sources: {', '.join(f.source_ids)}): {f.claim}"
         for f in findings
-    ])
+    ]
+    findings_summary = "\n".join(findings_lines)
 
-    # ── Call LLM for reflection ──
-    llm = ChatGoogleGenerativeAI(
-        model=settings.gemini_model,
-        google_api_key=settings.google_api_key,
-        temperature=0.1,
+    sq_data = [
+        {"id": sq.id, "question": sq.question, "target_source": sq.target_source}
+        for sq in sub_questions
+    ]
+
+    user_prompt = build_reflector_prompt(
+        research_question=research_question,
+        sub_questions=sq_data,
+        findings_summary=findings_summary,
+        loop_count=loop_count,
+        max_loops=max_loops,
     )
-
-    user_prompt = f"""
-Câu hỏi nghiên cứu gốc: {research_question}
-
-Kế hoạch nghiên cứu:
-{plan_summary}
-
-Các phát hiện đã thu thập ({len(findings)} findings):
-{findings_summary}
-
-Vòng lặp hiện tại: {loop_count + 1}
-Vòng lặp tối đa: {state.get('max_loops', 3)}
-
-Hãy đánh giá mức độ phủ kiến thức và chỉ ra các lỗ hổng (nếu có).
-"""
-
-    response = await llm.ainvoke([
-        {"role": "system", "content": REFLECTOR_SYSTEM_PROMPT},
-        {"role": "user", "content": user_prompt},
-    ])
-
-    # ── Parse reflection result ──
-    gaps, summary = _parse_reflection_response(response.content)
-
-    logger.info(
-        f"🪞 Reflector: Loop {loop_count + 1} — "
-        f"Found {len(gaps)} knowledge gaps"
-    )
-
-    return {
-        "knowledge_gaps": gaps,
-        "reflection_summary": summary,
-        "loop_count": loop_count + 1,
-    }
-
-
-def _parse_reflection_response(content: str) -> tuple[list[KnowledgeGap], str]:
-    """Parse the LLM reflection response into gaps and summary."""
-    import json
 
     try:
-        cleaned = content.strip()
-        if "```json" in cleaned:
-            cleaned = cleaned.split("```json")[1].split("```")[0].strip()
-        elif "```" in cleaned:
-            cleaned = cleaned.split("```")[1].split("```")[0].strip()
+        llm_res = await service.generate_structured(
+            prompt=user_prompt,
+            response_schema=ReflectorResult,
+            system_instruction=REFLECTOR_SYSTEM_PROMPT,
+            temperature=0.1,
+            budget=budget,
+        )
+        result: ReflectorResult = llm_res.data
 
-        parsed = json.loads(cleaned)
+        # Mathematical coverage aggregation per W4-4
+        evals = result.sub_question_evaluations
+        if evals:
+            coverage_score = sum(e.coverage_score for e in evals) / len(evals)
+            sub_scores = {e.sub_question_id: e.coverage_score for e in evals}
+        else:
+            coverage_score = 0.0
+            sub_scores = {}
 
-        gaps = [
-            KnowledgeGap(**gap) for gap in parsed.get("knowledge_gaps", [])
-        ]
-        summary = parsed.get("summary", "Reflection completed.")
+        # Round to 2 decimal places
+        coverage_score = round(coverage_score, 2)
 
-        # If coverage is high enough, return no gaps
-        if parsed.get("has_enough_info", False) or parsed.get("coverage_score", 0) >= 0.8:
-            return [], summary
+        # Filter gaps if already >= 0.75 or loop cap reached
+        gaps: list[KnowledgeGap] = []
+        if coverage_score < 0.75 and (loop_count + 1) < max_loops:
+            gaps = result.recommended_gaps[:2]  # Cap at 2 per W4-4
 
-        return gaps, summary
+        logger.info(
+            f"🪞 Reflector: Loop {loop_count + 1}/{max_loops} -> "
+            f"Coverage Score = {coverage_score:.2f} (Threshold 0.75), "
+            f"{len(gaps)} gaps identified, {len(result.contradictions)} contradictions"
+        )
 
-    except (json.JSONDecodeError, ValueError) as e:
-        logger.warning(f"⚠️ Failed to parse reflector response: {e}")
-        return [], "Reflection parsing failed — proceeding to synthesis."
+        return {
+            "coverage_score": coverage_score,
+            "sub_question_scores": sub_scores,
+            "knowledge_gaps": gaps,
+            "reflection_summary": result.overall_assessment,
+            "loop_count": loop_count + 1,
+            "tokens_used": state.get("tokens_used", 0) + llm_res.total_tokens,
+            "status": "REFLECTING",
+        }
+
+    except Exception as exc:
+        err_msg = f"Reflector failed: {str(exc)}"
+        logger.error(f"❌ {err_msg}")
+        return {
+            "coverage_score": 0.0,
+            "knowledge_gaps": [],
+            "loop_count": loop_count + 1,
+            "errors": [err_msg],
+        }

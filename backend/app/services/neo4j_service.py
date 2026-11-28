@@ -1,169 +1,286 @@
 """
-Neo4j Graph Database Service
-Manages Knowledge Graph operations: creating nodes, relationships, and queries.
+Neo4j Graph Database Service for Mowsis Deep Research Agent (W3-5).
 
-Maps from brainstorm: tool_api_data_contracts.md (Neo4j Schema).
+Manages Knowledge Graph operations:
+- Pluggable via `ENABLE_NEO4J` (gracefully no-ops or returns `{enabled: False}`)
+- Idempotent `MERGE` writes with `session_id` tagging (Rule 6)
+- Constraints per spec 02 / Appendix A.2:
+    - (s:Source) (session_id, ref_id) IS UNIQUE
+    - (a:Author) author_id IS UNIQUE
+    - (c:Concept) name IS UNIQUE
+- Nodes: Concept, Source, Author, Finding
+- Relationships: AUTHORED, CITES, DISCUSSES, EXTRACTED_FROM, SUPPORTS, CONTRADICTS
+- Supports Neo4j Aura cloud database selection
 """
 
-import logging
-from typing import Any, Dict, List, Optional
+from __future__ import annotations
 
-from neo4j import AsyncGraphDatabase, AsyncDriver
+import hashlib
+import logging
+from typing import Any
+
+from neo4j import AsyncDriver, AsyncGraphDatabase
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 
+def compute_author_id(name: str, author_id: str | None = None) -> str:
+    """Return explicit author_id or a deterministic hash of normalized name."""
+    if author_id and author_id.strip():
+        return author_id.strip()
+    norm = " ".join(name.strip().lower().split())
+    return f"auth_{hashlib.sha256(norm.encode('utf-8')).hexdigest()[:16]}"
+
+
 class Neo4jService:
-    """Manages Neo4j Knowledge Graph operations."""
+    """Manages Neo4j knowledge graph schema, idempotent ingestion, and session subgraphs."""
 
-    def __init__(self):
-        self.driver: Optional[AsyncDriver] = None
+    def __init__(self, driver: AsyncDriver | None = None) -> None:
+        self._driver: AsyncDriver | None = driver
+        self.enabled: bool = settings.enable_neo4j
+        self.database: str = settings.neo4j_database
 
-    async def initialize(self):
-        """Initialize Neo4j driver and create constraints/indexes."""
-        self.driver = AsyncGraphDatabase.driver(
-            settings.neo4j_uri,
-            auth=(settings.neo4j_user, settings.neo4j_password),
-        )
+    @property
+    def driver(self) -> AsyncDriver | None:
+        if not self.enabled:
+            return None
+        if self._driver is None:
+            self._driver = AsyncGraphDatabase.driver(
+                settings.neo4j_uri,
+                auth=(settings.neo4j_user, settings.neo4j_password),
+            )
+        return self._driver
 
-        # Create constraints and indexes
-        async with self.driver.session() as session:
-            constraints = [
-                "CREATE CONSTRAINT unique_paper_id IF NOT EXISTS FOR (p:Paper) REQUIRE p.paper_id IS UNIQUE",
-                "CREATE CONSTRAINT unique_concept_name IF NOT EXISTS FOR (c:Concept) REQUIRE c.name IS UNIQUE",
-                "CREATE CONSTRAINT unique_author_name IF NOT EXISTS FOR (a:Author) REQUIRE a.name IS UNIQUE",
-                "CREATE INDEX finding_session_idx IF NOT EXISTS FOR (f:Finding) ON (f.session_id)",
-            ]
+    async def initialize(self) -> None:
+        """Create unique constraints and indexes (idempotent)."""
+        if not self.enabled:
+            logger.info("Neo4j is disabled (ENABLE_NEO4J=false). Skipping initialization.")
+            return
+
+        drv = self.driver
+        if drv is None:
+            return
+
+        constraints = [
+            "CREATE CONSTRAINT source_key IF NOT EXISTS FOR (s:Source) REQUIRE (s.session_id, s.ref_id) IS UNIQUE",
+            "CREATE CONSTRAINT author_id IF NOT EXISTS FOR (a:Author) REQUIRE a.author_id IS UNIQUE",
+            "CREATE CONSTRAINT concept_name IF NOT EXISTS FOR (c:Concept) REQUIRE c.name IS UNIQUE",
+            "CREATE INDEX finding_session_idx IF NOT EXISTS FOR (f:Finding) ON (f.session_id)",
+        ]
+
+        async with drv.session(database=self.database) as session:
             for cypher in constraints:
                 try:
                     await session.run(cypher)
-                except Exception as e:
-                    logger.warning(f"⚠️ Constraint/index creation: {e}")
+                except Exception as exc:
+                    logger.warning("Constraint/index statement warning: %s", exc)
 
-        logger.info("✅ Neo4j initialized with constraints and indexes")
+        logger.info("Neo4j initialized with spec constraints on database: %s", self.database)
 
-    async def close(self):
-        """Close the Neo4j driver."""
-        if self.driver:
-            await self.driver.close()
+    async def close(self) -> None:
+        """Close driver connection pool."""
+        if self._driver is not None:
+            await self._driver.close()
+            self._driver = None
 
-    # ── Node Creation ──
-
-    async def create_paper_node(
+    async def merge_source_node(
         self,
-        paper_id: str,
-        title: str,
-        year: Optional[int],
-        citations: Optional[int],
-        url: Optional[str],
         session_id: str,
-    ):
-        """Create or merge a Paper node."""
-        query = """
-        MERGE (p:Paper {paper_id: $paper_id})
-        SET p.title = $title,
-            p.year = $year,
-            p.citations = $citations,
-            p.url = $url,
-            p.session_id = $session_id
+        ref_id: str,
+        title: str,
+        source_id: str | None = None,
+        url: str | None = None,
+        year: int | None = None,
+        source_type: str = "paper",
+        citation_count: int | None = None,
+    ) -> None:
         """
-        async with self.driver.session() as session:
+        Merge a Source node using composite key (session_id, ref_id).
+        Idempotent: updating properties on existing node does not create duplicates.
+        """
+        if not self.enabled or self.driver is None:
+            return
+
+        query = """
+        MERGE (s:Source {session_id: $session_id, ref_id: $ref_id})
+        SET s.source_id = $source_id,
+            s.title = $title,
+            s.url = $url,
+            s.year = $year,
+            s.source_type = $source_type,
+            s.citation_count = $citation_count
+        """
+        async with self.driver.session(database=self.database) as session:
             await session.run(
                 query,
-                paper_id=paper_id,
-                title=title,
-                year=year,
-                citations=citations,
-                url=url,
                 session_id=session_id,
+                ref_id=ref_id,
+                source_id=source_id or f"{session_id}_{ref_id}",
+                title=title,
+                url=url or "",
+                year=year,
+                source_type=source_type,
+                citation_count=citation_count,
             )
 
-    async def create_author_and_link(self, author_name: str, paper_id: str):
-        """Create Author node and AUTHORED relationship to Paper."""
-        query = """
-        MERGE (a:Author {name: $author_name})
-        WITH a
-        MATCH (p:Paper {paper_id: $paper_id})
-        MERGE (a)-[:AUTHORED]->(p)
+    async def merge_author_and_link(
+        self,
+        session_id: str,
+        ref_id: str,
+        author_name: str,
+        author_id: str | None = None,
+    ) -> None:
         """
-        async with self.driver.session() as session:
+        Merge Author by author_id (unique across graph) and link [:AUTHORED] -> Source.
+        """
+        if not self.enabled or self.driver is None:
+            return
+
+        aid = compute_author_id(author_name, author_id)
+        query = """
+        MERGE (a:Author {author_id: $author_id})
+        SET a.name = $author_name
+        WITH a
+        MATCH (s:Source {session_id: $session_id, ref_id: $ref_id})
+        MERGE (a)-[:AUTHORED]->(s)
+        """
+        async with self.driver.session(database=self.database) as session:
             await session.run(
                 query,
-                author_name=author_name,
-                paper_id=paper_id,
+                author_id=aid,
+                author_name=author_name.strip(),
+                session_id=session_id,
+                ref_id=ref_id,
             )
 
-    async def create_concept_node(self, name: str, concept_type: str):
-        """Create or merge a Concept node."""
+    async def merge_concept_node(
+        self,
+        name: str,
+        description: str = "",
+    ) -> None:
+        """Merge Concept node by unique name."""
+        if not self.enabled or self.driver is None:
+            return
+
         query = """
         MERGE (c:Concept {name: $name})
-        SET c.type = $concept_type
+        SET c.description = $description
         """
-        async with self.driver.session() as session:
-            await session.run(query, name=name, concept_type=concept_type)
+        async with self.driver.session(database=self.database) as session:
+            await session.run(query, name=name.strip(), description=description)
 
-    async def create_finding_node(
+    async def link_source_discusses_concept(
         self,
+        session_id: str,
+        ref_id: str,
+        concept_name: str,
+    ) -> None:
+        """Create [:DISCUSSES] relationship from Source to Concept."""
+        if not self.enabled or self.driver is None:
+            return
+
+        query = """
+        MATCH (s:Source {session_id: $session_id, ref_id: $ref_id})
+        MERGE (c:Concept {name: $concept_name})
+        MERGE (s)-[:DISCUSSES]->(c)
+        """
+        async with self.driver.session(database=self.database) as session:
+            await session.run(
+                query,
+                session_id=session_id,
+                ref_id=ref_id,
+                concept_name=concept_name.strip(),
+            )
+
+    async def merge_finding_node(
+        self,
+        session_id: str,
         finding_id: str,
         claim: str,
         confidence: float,
-        session_id: str,
-    ):
-        """Create a Finding node."""
+    ) -> None:
+        """Merge Finding node scoped to session_id."""
+        if not self.enabled or self.driver is None:
+            return
+
         query = """
-        MERGE (f:Finding {finding_id: $finding_id})
+        MERGE (f:Finding {finding_id: $finding_id, session_id: $session_id})
         SET f.claim = $claim,
-            f.confidence = $confidence,
-            f.session_id = $session_id
+            f.confidence = $confidence
         """
-        async with self.driver.session() as session:
+        async with self.driver.session(database=self.database) as session:
             await session.run(
                 query,
                 finding_id=finding_id,
+                session_id=session_id,
                 claim=claim,
                 confidence=confidence,
+            )
+
+    async def link_finding_to_source(
+        self,
+        finding_id: str,
+        ref_id: str | None = None,
+        session_id: str = "",
+        source_id: str | None = None,
+    ) -> None:
+        """Create [:EXTRACTED_FROM] relationship from Finding to Source."""
+        if not self.enabled or self.driver is None:
+            return
+
+        target_ref_id = ref_id or source_id
+        if not target_ref_id:
+            raise ValueError("Must provide either ref_id or source_id")
+
+        query = """
+        MATCH (f:Finding {finding_id: $finding_id, session_id: $session_id})
+        MATCH (s:Source {session_id: $session_id, ref_id: $ref_id})
+        MERGE (f)-[:EXTRACTED_FROM]->(s)
+        """
+        async with self.driver.session(database=self.database) as session:
+            await session.run(
+                query,
+                finding_id=finding_id,
+                session_id=session_id,
+                ref_id=target_ref_id,
+            )
+
+    async def link_finding_relationship(
+        self,
+        session_id: str,
+        source_finding_id: str,
+        target_finding_id: str,
+        rel_type: str,  # "SUPPORTS" or "CONTRADICTS"
+    ) -> None:
+        """Create [:SUPPORTS] or [:CONTRADICTS] relationship between two findings."""
+        if not self.enabled or self.driver is None:
+            return
+        if rel_type not in ("SUPPORTS", "CONTRADICTS"):
+            raise ValueError(f"Invalid finding relationship type: {rel_type}")
+
+        query = f"""
+        MATCH (f1:Finding {{finding_id: $f1, session_id: $session_id}})
+        MATCH (f2:Finding {{finding_id: $f2, session_id: $session_id}})
+        MERGE (f1)-[:{rel_type}]->(f2)
+        """
+        async with self.driver.session(database=self.database) as session:
+            await session.run(
+                query,
+                f1=source_finding_id,
+                f2=target_finding_id,
                 session_id=session_id,
             )
 
-    async def link_finding_to_source(self, finding_id: str, source_id: str):
-        """Create EXTRACTED_FROM relationship between Finding and Paper."""
-        query = """
-        MATCH (f:Finding {finding_id: $finding_id})
-        MATCH (p:Paper {paper_id: $source_id})
-        MERGE (f)-[:EXTRACTED_FROM]->(p)
+    async def get_session_graph(self, session_id: str) -> dict[str, Any]:
         """
-        async with self.driver.session() as session:
-            await session.run(
-                query,
-                finding_id=finding_id,
-                source_id=source_id,
-            )
+        Retrieve session subgraph for frontend graph visualization.
+        Returns `{"enabled": False, "nodes": [], "links": []}` if Neo4j is disabled (spec 02).
+        """
+        if not self.enabled or self.driver is None:
+            return {"enabled": False, "nodes": [], "links": []}
 
-    async def link_paper_proposes_concept(self, paper_id: str, concept_name: str):
-        """Create PROPOSES relationship between Paper and Concept."""
-        query = """
-        MATCH (p:Paper {paper_id: $paper_id})
-        MERGE (c:Concept {name: $concept_name})
-        MERGE (p)-[:PROPOSES]->(c)
-        """
-        async with self.driver.session() as session:
-            await session.run(
-                query,
-                paper_id=paper_id,
-                concept_name=concept_name,
-            )
-
-    # ── Query Operations ──
-
-    async def get_session_graph(self, session_id: str) -> Dict[str, List]:
-        """
-        Retrieve all nodes and relationships for a session (for UI visualization).
-        
-        Returns:
-            Dict with "nodes" and "links" arrays for react-force-graph-2d.
-        """
         query = """
         MATCH (n)
         WHERE n.session_id = $session_id OR
@@ -181,17 +298,99 @@ class Neo4jService:
             type: type(r)
         }) as links
         """
-        async with self.driver.session() as session:
+        async with self.driver.session(database=self.database) as session:
             result = await session.run(query, session_id=session_id)
             record = await result.single()
-
             if record:
                 return {
+                    "enabled": True,
                     "nodes": record["nodes"] or [],
                     "links": record["links"] or [],
                 }
 
-        return {"nodes": [], "links": []}
+        return {"enabled": True, "nodes": [], "links": []}
+
+    async def get_node_detail(self, node_id: str) -> dict[str, Any] | None:
+        """
+        Retrieve properties and 1-hop neighbors for a single graph node by elementId (UC-09).
+        Returns `{"enabled": False}` if Neo4j is disabled, or None if node not found.
+        """
+        if not self.enabled or self.driver is None:
+            return {"enabled": False}
+
+        query = """
+        MATCH (n)
+        WHERE elementId(n) = $node_id
+        OPTIONAL MATCH (n)-[r]-(m)
+        RETURN {
+            id: elementId(n),
+            label: labels(n)[0],
+            properties: properties(n)
+        } as node,
+        collect(DISTINCT {
+            id: elementId(m),
+            label: labels(m)[0],
+            relationship: type(r),
+            properties: properties(m)
+        }) as neighbors
+        """
+        async with self.driver.session(database=self.database) as session:
+            result = await session.run(query, node_id=node_id)
+            record = await result.single()
+            if not record or not record["node"]:
+                return None
+            neighbors = [nb for nb in (record["neighbors"] or []) if nb.get("id") is not None]
+            return {
+                "enabled": True,
+                "node": record["node"],
+                "neighbors": neighbors,
+            }
+
+
+    # ── Backward Compatibility Helpers (for legacy nodes prior to W4-2) ──
+
+    async def create_paper_node(
+        self,
+        paper_id: str,
+        title: str,
+        year: int | None,
+        citations: int | None,
+        url: str | None,
+        session_id: str,
+    ) -> None:
+        await self.merge_source_node(
+            session_id=session_id,
+            ref_id=paper_id,
+            title=title,
+            url=url,
+            year=year,
+            source_type="paper",
+            citation_count=citations,
+        )
+
+    async def create_author_and_link(self, author_name: str, paper_id: str, session_id: str = "") -> None:
+        await self.merge_author_and_link(
+            session_id=session_id,
+            ref_id=paper_id,
+            author_name=author_name,
+        )
+
+    async def create_concept_node(self, name: str, concept_type: str = "") -> None:
+        await self.merge_concept_node(name=name, description=concept_type)
+
+    async def create_finding_node(
+        self,
+        finding_id: str,
+        claim: str,
+        confidence: float,
+        session_id: str,
+    ) -> None:
+        await self.merge_finding_node(
+            session_id=session_id,
+            finding_id=finding_id,
+            claim=claim,
+            confidence=confidence,
+        )
 
 
 # Singleton instance

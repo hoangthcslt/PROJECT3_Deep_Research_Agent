@@ -1,0 +1,30 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "PlanApprovalModal"
+control API as "FastAPI"
+control LG as "LangGraph Engine"
+database PG as "PostgreSQL"
+LG -> PG : Snapshot checkpoint sau Planner
+LG -> LG : interrupt(PLAN_APPROVAL)
+LG --> API : status = WAITING_PLAN_APPROVAL
+API --> UI : WS event WAITING_APPROVAL (plan)
+UI --> U : Hiển thị danh sách câu hỏi phụ
+alt Phê duyệt (có thể đã chỉnh sửa)
+  U -> UI : Thêm / xóa / sửa truy vấn, bấm "Phê duyệt"
+  UI -> API : POST /research/{id}/resume (queries)
+  API -> API : Validate (3-5 truy vấn, không rỗng)
+  API -> LG : Command(resume = plan)
+  LG -> PG : Lưu plan đã duyệt (approved = true)
+  LG --> API : emit SEARCHING
+  API --> UI : WS event SEARCHING
+  UI --> U : Chuyển sang màn hình tiến trình
+else Hủy
+  U -> UI : Bấm "Hủy"
+  UI -> API : POST /research/{id}/cancel
+  API -> PG : status = CANCELLED
+  API --> UI : 200 OK
+  UI --> U : Đóng phiên, quay về trang chủ
+end
+@enduml

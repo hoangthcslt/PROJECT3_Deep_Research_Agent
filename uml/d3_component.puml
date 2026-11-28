@@ -1,0 +1,32 @@
+@startuml
+!include common.iuml
+top to bottom direction
+skinparam componentStyle rectangle
+rectangle "Tầng giao diện\nReact 18 + TypeScript + Vite" as UI {
+  [ResearchInput] as UI1
+  [ResearchProgress] as UI2
+  [ReportView] as UI3
+  [KnowledgeGraph] as UI4
+}
+rectangle "Tầng điều hành (FastAPI)" as API {
+  [REST API] as REST
+  [WebSocket Manager] as WS
+  [Guardrails:\nContent Safety, Citation Guard,\nSession Budget Gate] as GR
+}
+rectangle "LangGraph Engine\nPlanner, Searcher, Reader, Extractor,\nKG Builder, Reflector, Synthesizer" as LG
+database "PostgreSQL\n(phiên, checkpoint, báo cáo)" as PG
+database "Qdrant\n(vector chunk)" as QD
+database "Neo4j\n(đồ thị tri thức)" as N4J
+cloud "Gemini, Semantic Scholar,\nTavily, Google OAuth2" as EXT
+UI1 --> REST
+UI3 --> REST
+UI4 --> REST
+UI2 --> WS
+REST --> LG
+WS <.. LG : events
+GR ..> LG
+LG --> PG
+LG --> QD
+LG --> N4J
+LG --> EXT
+@enduml

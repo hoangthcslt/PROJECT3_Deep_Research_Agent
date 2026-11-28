@@ -1,0 +1,25 @@
+@startuml
+!include common.iuml
+|Hệ thống|
+start
+:Chunk văn bản đã đọc;
+:Embed và lưu vector vào Qdrant;
+:Trích xuất Problem, Method, Dataset, Baseline, Metric;
+:Lập danh sách Claim - Evidence - Source_ID;
+if (ENABLE_NEO4J bật?) then (có)
+  :Ghi thực thể và quan hệ vào Neo4j;
+endif
+|Gemini|
+:Tính Coverage Score so với kế hoạch;
+|Hệ thống|
+if (Coverage < 0.75 và loop < 3?) then (có)
+  |Gemini|
+  :Sinh truy vấn bổ sung;
+  |Hệ thống|
+  :loop_count + 1, quay lại UC-05;
+  detach
+else (không)
+  :Chuyển sang Synthesizer (UC-07);
+  stop
+endif
+@enduml

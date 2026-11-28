@@ -1,0 +1,19 @@
+@startuml
+!include common.iuml
+left to right direction
+actor "Người dùng" as U
+actor "Semantic Scholar" as SS
+actor "Tavily" as TV
+rectangle "Hệ thống Mowsis" {
+  usecase "UC-03\nPhê duyệt kế hoạch" as UC03
+  usecase "UC-05\nThu thập & đọc sâu\ntài liệu học thuật" as UC05
+  usecase "UC-12\nTuyển chọn nguồn\n(HITL 2)" as UC12
+  usecase "UC-06\nBóc tách tri thức\n& phản tư" as UC06
+}
+U --> UC12
+UC12 ..> UC05 : <<extend>>
+UC03 -[#888888]-> UC05 : tiếp theo
+UC05 -[#888888]-> UC06 : tiếp theo
+UC05 -- SS
+UC05 -- TV
+@enduml

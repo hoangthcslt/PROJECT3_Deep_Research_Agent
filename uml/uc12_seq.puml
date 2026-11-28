@@ -1,0 +1,36 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "SourceCurationModal"
+control API as "FastAPI"
+control LG as "LangGraph Engine"
+database PG as "PostgreSQL"
+LG -> PG : Checkpoint sau Searcher (10-15 nguồn)
+LG -> LG : interrupt(SOURCE_CURATION)
+LG --> API : status = WAITING_SOURCE_CURATION
+API --> UI : WS event WAITING_SOURCE_CURATION (danh sách nguồn)
+UI --> U : Danh sách nguồn kèm badge Tier 1/2/3, năm, citation count
+alt Xác nhận
+  U -> UI : Tick các nguồn cần đọc sâu
+  opt Không thích một nguồn
+    U -> UI : Bấm "Không thích" (UC-13)
+  end
+  U -> UI : Bấm "Xác nhận"
+  UI -> API : POST /research/{id}/resume (approved_source_ids)
+  alt Không chọn nguồn nào
+    API --> UI : 422 (cần ít nhất 1 nguồn)
+    UI --> U : Cảnh báo
+  else Hợp lệ
+    API -> LG : Command(resume = approved_source_ids)
+    LG -> PG : Đánh dấu approved = true
+    LG --> API : emit READING
+    API --> UI : WS event READING
+  end
+else Hủy
+  U -> UI : Bấm "Hủy"
+  UI -> API : POST /research/{id}/cancel
+  API -> PG : status = CANCELLED
+  API --> UI : 200 OK
+end
+@enduml

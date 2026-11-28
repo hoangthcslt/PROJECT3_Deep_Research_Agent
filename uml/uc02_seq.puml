@@ -1,0 +1,29 @@
+@startuml
+!include common.iuml
+autonumber
+control API as "FastAPI"
+control LG as "LangGraph Engine"
+control PL as "Planner Node"
+database QD as "Qdrant"
+participant LLM as "Gemini 2.5 Flash"
+database PG as "PostgreSQL"
+API -> LG : start_graph(session_id, config)
+LG -> PL : run(state)
+opt Có PDF đính kèm
+  PL -> QD : Lấy Abstract / đoạn đầu của PDF
+  QD --> PL : Tóm tắt PDF
+end
+PL -> LLM : Phân loại miền CNTT + trích ràng buộc (JSON schema)
+note right : Retry tối đa 3 lần\n(exponential backoff)
+alt Thành công
+  LLM --> PL : {domain, year_range, constraints}
+  PL -> LLM : Phân rã 3-5 sub-questions\n(Lý thuyết, SOTA, Benchmark, Gap)
+  LLM --> PL : ResearchPlan
+  PL -> PG : Lưu checkpoint (state + plan), status = PLANNING
+  LG --> API : emit PLAN_CREATED
+else Thất bại sau 3 lần
+  PL --> LG : error
+  LG -> PG : status = FAILED
+  LG --> API : emit ERROR
+end
+@enduml

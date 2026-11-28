@@ -1,0 +1,35 @@
+@startuml
+!include common.iuml
+|Hệ thống|
+start
+:Nhận các câu hỏi phụ đã duyệt;
+if (Có hồ sơ sở thích?) then (có)
+  :Nạp user_preferences;
+endif
+fork
+  :Tìm Semantic Scholar (1 req/s);
+fork again
+  :Tìm Tavily Web Search;
+end fork
+:Gộp kết quả, lọc trùng theo DOI / URL;
+:Gán hạng uy tín tier 1-3;
+if (Có hồ sơ sở thích?) then (có)
+  :Áp dụng soft penalty;
+endif
+:Chọn 10-15 nguồn ứng viên;
+|Người dùng|
+:Tuyển chọn nguồn (UC-12);
+|Hệ thống|
+while (Còn nguồn chưa đọc?) is (có)
+  if (Nguồn là PDF?) then (có)
+    :Parse bằng pymupdf4llm;
+  else (không)
+    :Lấy nội dung trang web;
+  endif
+  if (Đọc thất bại?) then (có)
+    :Bỏ qua và chọn nguồn thay thế;
+  endif
+endwhile (hết)
+:Chuyển văn bản Markdown cho Extractor (UC-06);
+stop
+@enduml

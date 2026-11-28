@@ -1,0 +1,11 @@
+@startuml
+!include common.iuml
+left to right direction
+actor "Người dùng" as U
+rectangle "Hệ thống Mowsis" {
+  usecase "UC-01\nKhởi tạo chủ đề" as UC01
+  usecase "UC-04\nGiám sát tiến trình\nrealtime (WebSocket)" as UC04
+}
+U --> UC04
+UC01 ..> UC04 : <<include>>
+@enduml

@@ -1,0 +1,40 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "ResearchInput.tsx"
+control API as "FastAPI"
+participant PARSER as "PyMuPDF4LLM"
+participant EMB as "Gemini Embedding"
+database QD as "Qdrant"
+database PG as "PostgreSQL"
+U -> UI : Nhập đề tài, chọn năm xuất bản và độ sâu
+opt Đính kèm PDF nền tảng
+  U -> UI : Kéo thả tệp PDF
+end
+U -> UI : Nhấn "Start"
+UI -> UI : Kiểm tra phía client (đề tài không trống, tệp là PDF)
+alt Dữ liệu không hợp lệ
+  UI --> U : Hiển thị lỗi (viền đỏ)
+else Hợp lệ
+  UI -> API : POST /research/start (query, depth, year_range, pdf?)
+  API -> API : Validate (Pydantic, MIME = PDF, kích thước <= 25 MB)
+  alt Không qua validate
+    API --> UI : 422 + mô tả lỗi
+    UI --> U : Từ chối tệp / yêu cầu sửa
+  else Qua validate
+    API -> PG : INSERT research_sessions (status = INITIALIZED)
+    PG --> API : session_id
+    opt Có tệp PDF
+      API -> PARSER : Bóc tách PDF sang Markdown
+      PARSER --> API : Markdown
+      API -> EMB : Chunk và embed (768 chiều)
+      EMB --> API : vectors
+      API -> QD : Upsert vectors + metadata (source_type = uploaded_pdf)
+    end
+    API --> UI : 201 Created {session_id}
+    UI -> UI : Mở WebSocket /ws/{session_id} (UC-04)
+    UI --> U : Chuyển sang màn hình tiến trình
+  end
+end
+@enduml

@@ -1,0 +1,86 @@
+@startuml
+!include common.iuml
+hide circle
+skinparam linetype ortho
+entity users {
+  *user_id : UUID <<PK>>
+  --
+  email : varchar
+  full_name : varchar
+  avatar_url : text
+  created_at : timestamp
+}
+entity user_preferences {
+  *preference_id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  negative_domains : JSONB
+  disliked_patterns : JSONB
+  preferred_types : JSONB
+  min_citation_count : int
+}
+entity source_feedback {
+  *feedback_id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  source_id : UUID <<FK>>
+  reason : text
+  rule_json : JSONB
+  created_at : timestamp
+}
+entity research_sessions {
+  *session_id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  user_query : text
+  depth_level : varchar
+  year_from, year_to : int
+  status : varchar
+  loop_count : int
+  rewrite_count : int
+  tokens_used : int
+  created_at, updated_at : timestamp
+}
+entity sources {
+  *source_id : UUID <<PK>>
+  --
+  session_id : UUID <<FK>>
+  ref_id : varchar (REF_X)
+  title, url, doi : text
+  year, citation_count : int
+  tier : smallint
+  source_type : varchar
+  approved : boolean
+}
+entity checkpoints {
+  *checkpoint_id : text <<PK>>
+  --
+  thread_id : text
+  state_data : JSONB
+}
+entity final_reports {
+  *report_id : UUID <<PK>>
+  --
+  session_id : UUID <<FK>>
+  markdown_content : text
+  citations_json : JSONB
+  evaluation_scores : JSONB
+  revision_no : int
+  approved : boolean
+}
+entity report_feedback {
+  *feedback_id : UUID <<PK>>
+  --
+  report_id : UUID <<FK>>
+  instruction : text
+  created_at : timestamp
+}
+users ||--o| user_preferences
+users ||--o{ research_sessions
+users ||--o{ source_feedback
+research_sessions ||--o{ sources
+sources ||--o{ source_feedback
+research_sessions ||--o{ checkpoints : thread_id
+research_sessions ||--o{ final_reports
+final_reports ||--o{ report_feedback
+@enduml

@@ -1,0 +1,28 @@
+@startuml
+!include common.iuml
+left to right direction
+actor "Người dùng\n(Researcher)" as U
+actor "Gemini API" as LLM
+actor "Semantic Scholar\n& Tavily" as EXT
+rectangle "Hệ thống Mowsis (Core MVP)" {
+  usecase "UC-01 Khởi tạo chủ đề\n& cấu hình" as UC01
+  usecase "UC-02 Phân tích yêu cầu\n& sinh kế hoạch" as UC02
+  usecase "UC-03 Phê duyệt kế hoạch\n(HITL 1)" as UC03
+  usecase "UC-04 Giám sát tiến trình\nrealtime" as UC04
+  usecase "UC-05 Thu thập & đọc sâu\ntài liệu" as UC05
+  usecase "UC-06 Bóc tách tri thức\n& phản tư" as UC06
+  usecase "UC-07 Tổng hợp báo cáo\n& kiểm định trích dẫn" as UC07
+  usecase "UC-08 Xem & xuất bản\nbáo cáo (.md)" as UC08
+}
+U --> UC01
+U --> UC03
+U --> UC04
+U --> UC08
+UC01 ..> UC02 : <<include>>
+UC01 ..> UC04 : <<include>>
+UC02 ..> UC03 : <<include>>
+UC02 -- LLM
+UC06 -- LLM
+UC07 -- LLM
+UC05 -- EXT
+@enduml

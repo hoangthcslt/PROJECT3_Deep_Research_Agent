@@ -1,0 +1,31 @@
+@startuml
+!include common.iuml
+hide empty description
+[*] --> INITIALIZED : UC-01
+INITIALIZED --> PLANNING
+PLANNING --> WAITING_PLAN_APPROVAL : tạo xong kế hoạch
+PLANNING --> FAILED : lỗi LLM sau 3 lần thử
+WAITING_PLAN_APPROVAL --> SEARCHING : phê duyệt (resume)
+WAITING_PLAN_APPROVAL --> CANCELLED : người dùng hủy
+SEARCHING --> WAITING_SOURCE_CURATION : có danh sách nguồn
+WAITING_SOURCE_CURATION --> READING : người dùng chọn nguồn
+WAITING_SOURCE_CURATION --> CANCELLED : người dùng hủy
+READING --> EXTRACTING
+EXTRACTING --> REFLECTING
+REFLECTING --> SEARCHING : còn lỗ hổng và loop < 3
+REFLECTING --> SYNTHESIZING : đủ thông tin hoặc loop = 3
+SYNTHESIZING --> WAITING_REPORT_APPROVAL : qua Citation Guardrail
+WAITING_REPORT_APPROVAL --> COMPLETED : phê duyệt
+WAITING_REPORT_APPROVAL --> SYNTHESIZING : yêu cầu chỉnh sửa
+WAITING_REPORT_APPROVAL --> CANCELLED : người dùng hủy
+SYNTHESIZING --> FAILED : lỗi / vượt SessionBudget
+COMPLETED --> [*]
+FAILED --> [*]
+CANCELLED --> [*]
+note right of READING
+  Từ mọi trạng thái xử lý có thể
+  chuyển sang FAILED khi gặp lỗi
+  không phục hồi hoặc chạm trần
+  SessionBudget.
+end note
+@enduml

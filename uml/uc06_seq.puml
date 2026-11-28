@@ -1,0 +1,37 @@
+@startuml
+!include common.iuml
+autonumber
+control LG as "LangGraph Engine"
+control EX as "Extractor Node"
+control KG as "KG Builder\n(Pluggable)"
+control RF as "Reflector Node"
+database QD as "Qdrant"
+database N4 as "Neo4j"
+participant LLM as "Gemini 2.5 Flash"
+LG -> EX : run(documents)
+EX -> EX : Chunk văn bản
+EX -> LLM : embed(chunks) (768 chiều)
+LLM --> EX : vectors
+EX -> QD : Upsert chunks + payload
+loop Với mỗi tài liệu
+  EX -> LLM : Trích xuất Problem, Method, Dataset, Baseline, Metric (JSON schema)
+  LLM --> EX : Findings <Claim, Evidence, Source_ID>
+end
+opt ENABLE_NEO4J = True
+  EX -> KG : Findings + metadata
+  KG -> N4 : MERGE Concept / Source / Author / Finding + quan hệ
+end
+LG -> RF : run(state)
+RF -> LLM : Đánh giá Coverage Score so với kế hoạch
+LLM --> RF : coverage, danh sách lỗ hổng
+alt Coverage < 0.75 và loop < 3
+  RF -> LLM : Sinh truy vấn bổ sung
+  LLM --> RF : new_queries
+  RF --> LG : has_enough_info = False, loop_count + 1
+  LG -> LG : Quay lại Searcher (UC-05)
+else Đủ thông tin hoặc loop = 3
+  RF --> LG : has_enough_info = True
+  LG -> LG : Chuyển sang Synthesizer (UC-07)
+end
+note over LG : SessionBudget Gate kiểm tra token (<= 150k)\ntrước mỗi lần gọi LLM. Chạm trần: status = FAILED.
+@enduml

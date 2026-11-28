@@ -1,0 +1,14 @@
+@startuml
+!include common.iuml
+left to right direction
+actor "Gemini API" as LLM
+rectangle "Hệ thống Mowsis" {
+  usecase "UC-05\nThu thập & đọc sâu" as UC05
+  usecase "UC-06\nBóc tách tri thức\n& tự đánh giá phản tư" as UC06
+  usecase "UC-07\nTổng hợp báo cáo" as UC07
+}
+UC05 -[#888888]-> UC06 : tiếp theo
+UC06 -[#888888]-> UC07 : tiếp theo
+UC06 -[#888888]-> UC05 : lặp lại (còn lỗ hổng)
+UC06 -- LLM
+@enduml

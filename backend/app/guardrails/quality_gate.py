@@ -6,7 +6,6 @@ Maps from brainstorm: guardrails_HITL.md (Trụ cột 4).
 """
 
 import logging
-from typing import List
 
 from app.models.schemas import ExtractedFinding
 
@@ -16,11 +15,11 @@ logger = logging.getLogger(__name__)
 def check_minimum_sources(sources_count: int, minimum: int = 3) -> bool:
     """
     Check if enough independent sources were collected.
-    
+
     Args:
         sources_count: Number of sources read.
         minimum: Minimum required (default: 3).
-    
+
     Returns:
         True if sufficient, False otherwise.
     """
@@ -32,14 +31,14 @@ def check_minimum_sources(sources_count: int, minimum: int = 3) -> bool:
     return passed
 
 
-def check_source_diversity(findings: List[ExtractedFinding]) -> bool:
+def check_source_diversity(findings: list[ExtractedFinding]) -> bool:
     """
     Check that no single source dominates more than 50% of all findings.
     Prevents single-source bias in the report.
-    
+
     Args:
         findings: List of extracted findings with source_ids.
-    
+
     Returns:
         True if diverse enough, False if single-source bias detected.
     """

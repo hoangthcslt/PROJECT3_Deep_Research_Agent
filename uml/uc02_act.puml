@@ -1,0 +1,27 @@
+@startuml
+!include common.iuml
+|Hệ thống|
+start
+:Nhận cấu hình phiên (query, depth, năm, PDF);
+if (Có PDF?) then (có)
+  :Lấy tóm tắt Abstract của PDF;
+endif
+|Gemini|
+:Phân loại miền CNTT và trích ràng buộc;
+:Phân rã thành 3-5 câu hỏi phụ;
+|Hệ thống|
+if (LLM trả kết quả hợp lệ?) then (có)
+  :Đóng gói ResearchPlan;
+  :Lưu checkpoint vào PostgreSQL;
+  :Phát sự kiện PLAN_CREATED;
+  stop
+else (không)
+  if (Đã thử lại 3 lần?) then (rồi)
+    :status = FAILED, phát sự kiện ERROR;
+    stop
+  else (chưa)
+    :Thử lại với exponential backoff;
+    detach
+  endif
+endif
+@enduml

@@ -1,0 +1,28 @@
+@startuml
+!include common.iuml
+|Hệ thống|
+start
+:Lưu checkpoint và gọi interrupt(SOURCE_CURATION);
+:Đẩy danh sách nguồn kèm hạng Tier 1-3;
+|Người dùng|
+:Xem danh sách nguồn;
+if (Quyết định?) then (hủy)
+  |Hệ thống|
+  :status = CANCELLED;
+  stop
+else (xác nhận)
+  repeat
+    |Người dùng|
+    :Tick các nguồn cần đọc sâu;
+    if (Không thích nguồn nào?) then (có)
+      :Đánh dấu Không thích (UC-13);
+    endif
+    :Bấm Xác nhận;
+    |Hệ thống|
+  backward:Cảnh báo cần chọn ít nhất 1 nguồn;
+  repeat while (Chưa chọn nguồn nào?) is (đúng) not (đã chọn)
+  :Lưu approved_source_ids;
+  :Resume đồ thị, chuyển sang Reader;
+  stop
+endif
+@enduml

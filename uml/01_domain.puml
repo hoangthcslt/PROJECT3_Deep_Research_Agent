@@ -1,0 +1,100 @@
+@startuml
+!include common.iuml
+hide circle
+skinparam ranksep 22
+skinparam nodesep 18
+skinparam classAttributeIconSize 0
+class User {
+  user_id : UUID
+  email : string
+  full_name : string
+  avatar_url : string
+  created_at : datetime
+}
+class UserPreference {
+  negative_domains : JSON
+  disliked_patterns : JSON
+  preferred_types : JSON
+  min_citation_count : int
+}
+class ResearchSession {
+  session_id : UUID
+  user_query : text
+  depth_level : Quick|Standard|Deep
+  year_range : int[2]
+  status : enum
+  loop_count : int
+  rewrite_count : int
+  tokens_used : int
+  created_at : datetime
+}
+class ResearchPlan {
+  domain : string
+  constraints : JSON
+  approved : bool
+}
+class SubQuestion {
+  text : string
+  aspect : Lý thuyết|SOTA|Benchmark|Gap
+}
+class Source {
+  source_id : REF_X
+  title : string
+  url : string
+  doi : string
+  year : int
+  citation_count : int
+  tier : 1|2|3
+  source_type : paper|webpage|uploaded_pdf
+  approved : bool
+}
+class Chunk {
+  chunk_id : int
+  text : string
+  embedding : vector768
+}
+class Finding {
+  claim : string
+  evidence : string
+  problem / method / dataset / metric
+  confidence : float
+}
+class Report {
+  report_id : UUID
+  markdown_content : text
+  citations_json : JSON
+  evaluation_scores : JSON
+  revision_no : int
+  approved : bool
+}
+class ReportFeedback {
+  instruction : text
+  created_at : datetime
+}
+class Citation {
+  ref_id : REF_X
+  http_status : int
+}
+class Author {
+  name : string
+  author_id : string
+}
+class Concept {
+  name : string
+  description : string
+}
+User "1" -- "0..1" UserPreference : có
+User "1" -- "0..*" ResearchSession : sở hữu
+ResearchSession "1" *-- "1" ResearchPlan
+ResearchPlan "1" *-- "3..5" SubQuestion
+ResearchSession "1" o-- "0..*" Source : thu thập
+Source "1" *-- "0..*" Chunk
+Source "1" -- "0..*" Finding : trích xuất từ
+ResearchSession "1" -- "0..1" Report : tạo ra
+Report "1" *-- "1..*" Citation
+Report "1" *-- "0..*" ReportFeedback : nhận
+Citation "0..*" --> "1" Source : trỏ tới
+Author "0..*" -- "0..*" Source : AUTHORED
+Finding "0..*" -- "0..*" Concept : SUPPORTS / CONTRADICTS
+Source "0..*" -- "0..*" Source : CITES
+@enduml

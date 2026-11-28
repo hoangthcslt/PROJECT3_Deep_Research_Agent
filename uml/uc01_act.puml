@@ -1,0 +1,24 @@
+@startuml
+!include common.iuml
+|Người dùng|
+start
+repeat
+  :Nhập đề tài, chọn năm và độ sâu;
+  if (Đính kèm PDF?) then (có)
+    :Kéo thả tệp PDF;
+  endif
+  :Nhấn Start;
+  |Hệ thống|
+  :Kiểm tra đầu vào (đề tài, MIME, kích thước);
+backward:Hiển thị lỗi và yêu cầu sửa;
+repeat while (Đầu vào không hợp lệ?) is (có) not (không)
+:Tạo phiên (status = INITIALIZED);
+if (Có PDF?) then (có)
+  :Bóc tách PDF, chunk, embed;
+  :Lưu vector vào Qdrant;
+endif
+:Trả session_id và mở WebSocket;
+|Người dùng|
+:Thấy màn hình tiến trình;
+stop
+@enduml

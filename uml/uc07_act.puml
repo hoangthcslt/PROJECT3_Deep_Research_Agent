@@ -1,0 +1,26 @@
+@startuml
+!include common.iuml
+|Hệ thống|
+start
+if (Có phản hồi từ UC-14?) then (có)
+  :Nạp phản hồi, chọn các phần cần viết lại;
+endif
+repeat
+  :Lấy ngữ cảnh liên quan từ Qdrant;
+  :Viết một phần báo cáo kèm thẻ [^REF_X];
+repeat while (Còn phần chưa viết?) is (có) not (hết)
+repeat
+  :Tách luận điểm và kiểm tra thẻ trích dẫn;
+  :Kiểm tra mỗi URL trích dẫn;
+  if (Đạt No Citation No Claim và 100% link sống?) then (có)
+    :Đánh dấu passed;
+  else (không)
+    |Gemini|
+    :Viết lại hoặc loại bỏ luận điểm vi phạm;
+    |Hệ thống|
+  endif
+repeat while (Chưa passed và còn lượt viết lại?) is (có) not (không)
+:Lưu báo cáo (revision_no) và citations_json vào PostgreSQL;
+:status = WAITING_REPORT_APPROVAL, phát REPORT_READY;
+stop
+@enduml

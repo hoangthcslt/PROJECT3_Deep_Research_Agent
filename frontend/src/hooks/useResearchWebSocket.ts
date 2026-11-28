@@ -1,157 +1,348 @@
 /**
- * useResearchWebSocket — Custom React hook for WebSocket communication.
- * Manages real-time connection to the FastAPI backend for streaming
- * agent progress, HITL triggers, and report chunks.
+ * useResearchWebSocket — React hook managing v1 WebSocket streaming,
+ * automatic reconnect with last_event_id replay, and UI state machine (W5-2, W5-3).
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { WSMessage, LogEntry, ResearchStep } from "../types/research";
+import { api } from "../services/api";
+import type {
+  LogEntry,
+  PendingInterrupt,
+  ResearchStep,
+  SessionStatus,
+  SourceMetadata,
+  WSEventEnvelope,
+} from "../types/research";
 
 const WS_BASE = import.meta.env.VITE_WS_URL || "ws://localhost:8000";
 
-interface UseResearchWebSocketReturn {
-  /** Whether WebSocket is connected */
+function statusToStep(status: SessionStatus): ResearchStep {
+  switch (status) {
+    case "INITIALIZED":
+    case "PLANNING":
+    case "WAITING_PLAN_APPROVAL":
+      return "planning";
+    case "SEARCHING":
+    case "WAITING_SOURCE_CURATION":
+      return "searching";
+    case "READING":
+      return "reading";
+    case "EXTRACTING":
+      return "extracting";
+    case "REFLECTING":
+      return "reflecting";
+    case "SYNTHESIZING":
+    case "WAITING_REPORT_APPROVAL":
+      return "synthesizing";
+    case "COMPLETED":
+      return "done";
+    case "FAILED":
+    case "CANCELLED":
+      return "error";
+    default:
+      return "idle";
+  }
+}
+
+function statusToProgress(status: SessionStatus): number {
+  const map: Record<SessionStatus, number> = {
+    INITIALIZED: 5,
+    PLANNING: 12,
+    WAITING_PLAN_APPROVAL: 20,
+    SEARCHING: 35,
+    WAITING_SOURCE_CURATION: 45,
+    READING: 58,
+    EXTRACTING: 70,
+    REFLECTING: 80,
+    SYNTHESIZING: 90,
+    WAITING_REPORT_APPROVAL: 95,
+    COMPLETED: 100,
+    FAILED: 100,
+    CANCELLED: 100,
+  };
+  return map[status] ?? 0;
+}
+
+export interface UseResearchWebSocketReturn {
   isConnected: boolean;
-  /** Current pipeline step */
+  status: SessionStatus;
+  researchQuestion: string;
   currentStep: ResearchStep;
-  /** Progress percentage (0-100) */
   progress: number;
-  /** Live activity log entries */
+  tokensUsed: number;
+  tokenBudget: number;
+  loopCount: number;
+  rewriteCount: number;
+  maxRewrites: number;
+  coverageScore: number;
+  sources: SourceMetadata[];
   logs: LogEntry[];
-  /** Latest HITL trigger data (null when no HITL pending) */
-  hitlTrigger: WSMessage | null;
-  /** Report chunks received so far */
-  reportChunks: string[];
-  /** Send a message to the server */
-  sendMessage: (event: string, data: Record<string, unknown>) => void;
-  /** Clear HITL trigger after user responds */
-  clearHitl: () => void;
+  pendingInterrupt: PendingInterrupt | null;
+  errorMessage: string | null;
+  clearInterrupt: () => void;
+  refreshStatus: () => Promise<void>;
 }
 
 export function useResearchWebSocket(
   sessionId: string | null
 ): UseResearchWebSocketReturn {
   const wsRef = useRef<WebSocket | null>(null);
+  const lastEventIdRef = useRef<number>(0);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const isUnmountedRef = useRef<boolean>(false);
+
   const [isConnected, setIsConnected] = useState(false);
-  const [currentStep, setCurrentStep] = useState<ResearchStep>("idle");
-  const [progress, setProgress] = useState(0);
+  const [status, setStatus] = useState<SessionStatus>("INITIALIZED");
+  const [researchQuestion, setResearchQuestion] = useState("");
+  const [tokensUsed, setTokensUsed] = useState(0);
+  const [tokenBudget, setTokenBudget] = useState(150_000);
+  const [loopCount, setLoopCount] = useState(0);
+  const [rewriteCount, setRewriteCount] = useState(0);
+  const [maxRewrites, setMaxRewrites] = useState(2);
+  const [coverageScore, setCoverageScore] = useState(0);
+  const [sources, setSources] = useState<SourceMetadata[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [hitlTrigger, setHitlTrigger] = useState<WSMessage | null>(null);
-  const [reportChunks, setReportChunks] = useState<string[]>([]);
+  const [pendingInterrupt, setPendingInterrupt] = useState<PendingInterrupt | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // ── Connect / Disconnect ──
-  useEffect(() => {
-    if (!sessionId) return;
-
-    const ws = new WebSocket(`${WS_BASE}/ws/research/${sessionId}`);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      setIsConnected(true);
-      addLog("info", "Kết nối WebSocket thành công");
-    };
-
-    ws.onmessage = (event) => {
-      try {
-        const message: WSMessage = JSON.parse(event.data);
-        handleMessage(message);
-      } catch (err) {
-        console.error("Failed to parse WS message:", err);
+  const appendLog = useCallback((type: LogEntry["type"], message: string, eventId?: number) => {
+    setLogs((prev) => {
+      if (eventId && prev.some((item) => item.eventId === eventId)) {
+        return prev;
       }
-    };
-
-    ws.onclose = () => {
-      setIsConnected(false);
-      addLog("warning", "WebSocket đã ngắt kết nối");
-    };
-
-    ws.onerror = () => {
-      addLog("error", "Lỗi kết nối WebSocket");
-    };
-
-    return () => {
-      ws.close();
-    };
-  }, [sessionId]);
-
-  // ── Message Handler ──
-  const handleMessage = useCallback((message: WSMessage) => {
-    switch (message.event) {
-      case "STEP_UPDATE": {
-        const step = message.data.current_step as ResearchStep;
-        const pct = (message.data.progress_percent as number) || 0;
-        setCurrentStep(step);
-        setProgress(pct);
-        addLog("info", message.data.message as string || `Step: ${step}`);
-        break;
-      }
-
-      case "LOG_STREAM":
-        addLog("agent", message.data.message as string);
-        break;
-
-      case "HITL_TRIGGER":
-        setHitlTrigger(message);
-        addLog("warning", `⏸️ Cần tương tác: ${message.data.message}`);
-        break;
-
-      case "REPORT_CHUNK":
-        setReportChunks((prev) => [...prev, message.data.chunk as string]);
-        break;
-
-      case "DONE":
-        setCurrentStep("done");
-        setProgress(100);
-        addLog("info", "✅ Nghiên cứu hoàn tất!");
-        break;
-
-      case "ERROR":
-        setCurrentStep("error");
-        addLog("error", message.data.message as string || "Đã xảy ra lỗi");
-        break;
-    }
+      return [
+        ...prev,
+        {
+          eventId,
+          timestamp: new Date().toISOString(),
+          message,
+          type,
+        },
+      ];
+    });
   }, []);
 
-  // ── Send Message ──
-  const sendMessage = useCallback(
-    (event: string, data: Record<string, unknown>) => {
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(
-          JSON.stringify({
-            event,
-            data,
-            timestamp: new Date().toISOString(),
-          })
-        );
+  const refreshStatus = useCallback(async () => {
+    if (!sessionId) return;
+    try {
+      const snap = await api.getStatus(sessionId);
+      setStatus(snap.status);
+      setResearchQuestion(snap.research_question);
+      setTokensUsed(snap.tokens_used);
+      setTokenBudget(snap.token_budget);
+      setLoopCount(snap.loop_count);
+      setRewriteCount(snap.rewrite_count);
+      setMaxRewrites(snap.max_rewrites);
+      setCoverageScore(snap.coverage_score);
+      if (snap.pending_interrupt) {
+        setPendingInterrupt(snap.pending_interrupt);
+        if (snap.pending_interrupt.sources) {
+          setSources(snap.pending_interrupt.sources);
+        }
+      } else {
+        setPendingInterrupt(null);
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Không thể tải trạng thái phiên");
+    }
+  }, [sessionId]);
+
+  const handleEnvelope = useCallback(
+    (env: WSEventEnvelope) => {
+      if (env.event_id > 0) {
+        if (env.event_id <= lastEventIdRef.current) {
+          return;
+        }
+        lastEventIdRef.current = env.event_id;
+      }
+
+      const payload = env.payload || {};
+
+      switch (env.type) {
+        case "HEARTBEAT":
+          break;
+
+        case "PLAN_CREATED": {
+          const planCount = Array.isArray(payload.plan) ? payload.plan.length : 0;
+          setStatus("PLANNING");
+          appendLog("agent", `Planner đã tạo kế hoạch gồm ${planCount} câu hỏi phụ.`, env.event_id);
+          break;
+        }
+
+        case "WAITING_APPROVAL":
+          setStatus("WAITING_PLAN_APPROVAL");
+          setPendingInterrupt(payload as unknown as PendingInterrupt);
+          appendLog("warning", "Tạm dừng (HITL 1): Chờ bạn duyệt hoặc chỉnh sửa kế hoạch.", env.event_id);
+          break;
+
+        case "SEARCHING":
+          setStatus("SEARCHING");
+          appendLog("agent", "Searcher đang tìm kiếm tài liệu học thuật và web...", env.event_id);
+          break;
+
+        case "PAPERS_FOUND": {
+          const found = (payload.sources as SourceMetadata[] | undefined) || [];
+          if (found.length > 0) {
+            setSources((prev) => {
+              const seen = new Set(prev.map((s) => s.source_id));
+              const merged = [...prev];
+              for (const item of found) {
+                if (!seen.has(item.source_id)) {
+                  merged.push(item);
+                  seen.add(item.source_id);
+                }
+              }
+              return merged;
+            });
+          }
+          appendLog("info", `Tìm thấy ${found.length} nguồn tài liệu ứng viên.`, env.event_id);
+          break;
+        }
+
+        case "WAITING_SOURCE_CURATION":
+          setStatus("WAITING_SOURCE_CURATION");
+          setPendingInterrupt(payload as unknown as PendingInterrupt);
+          if (Array.isArray(payload.sources)) {
+            setSources(payload.sources as SourceMetadata[]);
+          }
+          appendLog("warning", "Tạm dừng (HITL 2): Chờ bạn tuyển chọn nguồn để đọc sâu.", env.event_id);
+          break;
+
+        case "READING":
+          setStatus("READING");
+          appendLog("agent", "Reader đã đọc và lập chỉ mục tài liệu vào Qdrant.", env.event_id);
+          break;
+
+        case "NODE_COMPLETED": {
+          const node = String(payload.node || "");
+          const nextStatus = payload.status as SessionStatus | undefined;
+          if (nextStatus && !nextStatus.startsWith("WAITING_")) {
+            setStatus(nextStatus);
+          }
+          appendLog("agent", `Hoàn tất bước: ${node}`, env.event_id);
+          break;
+        }
+
+        case "TOKEN_USAGE":
+          if (typeof payload.tokens_used === "number") setTokensUsed(payload.tokens_used);
+          if (typeof payload.token_budget === "number") setTokenBudget(payload.token_budget);
+          if (typeof payload.loop_count === "number") setLoopCount(payload.loop_count);
+          if (typeof payload.rewrite_count === "number") setRewriteCount(payload.rewrite_count);
+          break;
+
+        case "WAITING_REPORT_APPROVAL":
+          setStatus("WAITING_REPORT_APPROVAL");
+          setPendingInterrupt(payload as unknown as PendingInterrupt);
+          if (typeof payload.rewrite_count === "number") setRewriteCount(payload.rewrite_count);
+          if (typeof payload.max_rewrites === "number") setMaxRewrites(payload.max_rewrites);
+          appendLog("warning", "Tạm dừng (HITL 3): Báo cáo nháp đã sẵn sàng để duyệt/viết lại.", env.event_id);
+          break;
+
+        case "RESEARCH_COMPLETED": {
+          const terminal = (payload.status as SessionStatus) || "COMPLETED";
+          setStatus(terminal);
+          setPendingInterrupt(null);
+          if (typeof payload.coverage_score === "number") setCoverageScore(payload.coverage_score);
+          if (typeof payload.tokens_used === "number") setTokensUsed(payload.tokens_used);
+          appendLog(
+            terminal === "CANCELLED" ? "warning" : "info",
+            terminal === "CANCELLED" ? "Phiên nghiên cứu đã bị hủy." : "Nghiên cứu hoàn tất! Báo cáo sẵn sàng.",
+            env.event_id
+          );
+          break;
+        }
+
+        case "ERROR":
+          setStatus("FAILED");
+          setPendingInterrupt(null);
+          setErrorMessage(String(payload.message || "Đã xảy ra lỗi trong phiên nghiên cứu"));
+          appendLog("error", String(payload.message || "Đã xảy ra lỗi"), env.event_id);
+          break;
+
+        default:
+          break;
       }
     },
-    []
+    [appendLog]
   );
 
-  // ── Helpers ──
-  const addLog = (type: LogEntry["type"], message: string) => {
-    setLogs((prev) => [
-      ...prev,
-      {
-        timestamp: new Date().toISOString(),
-        message,
-        type,
-      },
-    ]);
-  };
+  useEffect(() => {
+    if (!sessionId) return;
+    isUnmountedRef.current = false;
+    lastEventIdRef.current = 0;
 
-  const clearHitl = useCallback(() => {
-    setHitlTrigger(null);
+    void refreshStatus();
+
+    let retryDelay = 1000;
+
+    const connect = () => {
+      if (isUnmountedRef.current) return;
+      const url = `${WS_BASE}/ws/${sessionId}?last_event_id=${lastEventIdRef.current}`;
+      const ws = new WebSocket(url);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setIsConnected(true);
+        retryDelay = 1000;
+        appendLog("info", `Kết nối WebSocket thành công (replay > #${lastEventIdRef.current})`);
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const envelope: WSEventEnvelope = JSON.parse(event.data);
+          handleEnvelope(envelope);
+        } catch (err) {
+          console.error("Failed to parse WS envelope:", err);
+        }
+      };
+
+      ws.onclose = () => {
+        setIsConnected(false);
+        if (!isUnmountedRef.current) {
+          reconnectTimerRef.current = window.setTimeout(() => {
+            retryDelay = Math.min(retryDelay * 1.5, 8000);
+            connect();
+          }, retryDelay);
+        }
+      };
+
+      ws.onerror = () => {
+        setIsConnected(false);
+      };
+    };
+
+    connect();
+
+    return () => {
+      isUnmountedRef.current = true;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+      }
+      wsRef.current?.close();
+    };
+  }, [sessionId, appendLog, handleEnvelope, refreshStatus]);
+
+  const clearInterrupt = useCallback(() => {
+    setPendingInterrupt(null);
   }, []);
 
   return {
     isConnected,
-    currentStep,
-    progress,
+    status,
+    researchQuestion,
+    currentStep: statusToStep(status),
+    progress: statusToProgress(status),
+    tokensUsed,
+    tokenBudget,
+    loopCount,
+    rewriteCount,
+    maxRewrites,
+    coverageScore,
+    sources,
     logs,
-    hitlTrigger,
-    reportChunks,
-    sendMessage,
-    clearHitl,
+    pendingInterrupt,
+    errorMessage,
+    clearInterrupt,
+    refreshStatus,
   };
 }

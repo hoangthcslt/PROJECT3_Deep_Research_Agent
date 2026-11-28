@@ -1,26 +1,26 @@
-version: "3.9"
-
 services:
-  # ── PostgreSQL (Sessions, Reports, User Data) ──
+  # ── PostgreSQL (Sessions, Checkpoints, Reports, User Data) ──
   postgres:
-    image: postgres:16-alpine
+    image: postgres:15-alpine
     container_name: mowsis-postgres
     restart: unless-stopped
+    env_file:
+      - ./backend/.env
     environment:
-      POSTGRES_USER: mowsis
-      POSTGRES_PASSWORD: mowsis_dev_2026
-      POSTGRES_DB: mowsis_db
+      POSTGRES_USER: ${POSTGRES_USER:-mowsis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-mowsis}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mowsis"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-mowsis} -d $${POSTGRES_DB:-mowsis}"]
       interval: 5s
       timeout: 5s
       retries: 5
 
-  # ── Qdrant (Vector Database for Document Embeddings) ──
+  # ── Qdrant (Vector Database for Document Embeddings, 768 dims cosine) ──
   qdrant:
     image: qdrant/qdrant:v1.12.1
     container_name: mowsis-qdrant
@@ -31,18 +31,20 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:6333/healthz"]
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 5
 
-  # ── Neo4j (Knowledge Graph Database) ──
+  # ── Neo4j (Knowledge Graph Database; optional via ENABLE_NEO4J) ──
   neo4j:
     image: neo4j:5.25-community
     container_name: mowsis-neo4j
     restart: unless-stopped
+    env_file:
+      - ./backend/.env
     environment:
-      NEO4J_AUTH: neo4j/mowsis_dev_2026
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in backend/.env}
       NEO4J_PLUGINS: '["apoc"]'
     ports:
       - "7474:7474"   # Browser UI
@@ -50,10 +52,10 @@ services:
     volumes:
       - neo4j_data:/data
     healthcheck:
-      test: ["CMD", "neo4j", "status"]
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:7474 || exit 1"]
       interval: 10s
       timeout: 10s
-      retries: 5
+      retries: 10
 
 volumes:
   postgres_data:

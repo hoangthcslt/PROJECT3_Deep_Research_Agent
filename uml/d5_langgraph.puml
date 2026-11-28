@@ -1,0 +1,24 @@
+@startuml
+!include common.iuml
+
+hide empty description
+skinparam ranksep 16
+skinparam nodesep 12
+[*] --> Planner
+Planner --> HITL1 : kế hoạch
+state "HITL 1: duyệt kế hoạch\ninterrupt()" as HITL1
+HITL1 --> Searcher : resume(plan)
+Searcher --> HITL2 : 10-15 nguồn
+state "HITL 2: chọn nguồn\ninterrupt()" as HITL2
+HITL2 --> Reader : approved_source_ids
+Reader --> Extractor
+Extractor --> KGBuilder
+state "KG Builder (pluggable)" as KGBuilder
+KGBuilder --> Reflector
+Reflector --> Searcher : Coverage < 0.75\nvà loop < 3
+Reflector --> Synthesizer : đủ thông tin\nhoặc loop = 3
+Synthesizer --> HITL3 : bản nháp qua Citation Guardrail
+state "HITL 3: review báo cáo\ninterrupt()" as HITL3
+HITL3 --> Synthesizer : yêu cầu chỉnh sửa
+HITL3 --> [*] : phê duyệt
+@enduml

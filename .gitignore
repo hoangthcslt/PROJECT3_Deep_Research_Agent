@@ -32,6 +32,8 @@ frontend/.next/
 
 # ── Testing ──
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 htmlcov/
 .coverage
 coverage/
@@ -51,3 +53,13 @@ backend/uploads/*
 # ── Logs ──
 *.log
 logs/
+
+# ── Local caches & runtime uploads ──
+backend/.cache/
+backend/.data/
+*.sqlite
+*.sqlite3
+
+# ── Stray local tools & temp runner files ──
+plantuml.jar
+tempCodeRunnerFile.*

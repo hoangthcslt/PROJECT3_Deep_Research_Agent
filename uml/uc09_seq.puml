@@ -1,0 +1,33 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "KnowledgeGraph.tsx"
+control API as "FastAPI"
+database N4 as "Neo4j"
+U -> UI : Mở tab "Knowledge Graph" từ báo cáo
+UI -> API : GET /research/{id}/graph
+alt ENABLE_NEO4J = False
+  API --> UI : 200 {enabled: false}
+  UI --> U : Thông báo đồ thị đang tắt (báo cáo vẫn dùng bình thường)
+else Neo4j bật
+  API -> N4 : Cypher: lấy nút và cạnh thuộc các Source của phiên
+  alt Neo4j không phản hồi
+    API --> UI : 503
+    UI --> U : Báo lỗi tải đồ thị
+  else Thành công
+    N4 --> API : nodes, edges
+    API --> UI : 200 {nodes, edges}
+    UI --> U : Vẽ đồ thị tương tác
+    opt Tương tác
+      U -> UI : Zoom, pan, lọc theo loại nút
+      U -> UI : Click một nút
+      UI -> API : GET /graph/node/{node_id}
+      API -> N4 : MATCH nút và láng giềng
+      N4 --> API : chi tiết nút
+      API --> UI : chi tiết
+      UI --> U : Panel chi tiết (claim, nguồn, tác giả)
+    end
+  end
+end
+@enduml

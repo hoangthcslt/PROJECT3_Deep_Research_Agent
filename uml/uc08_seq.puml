@@ -1,0 +1,32 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "ReportView.tsx"
+control API as "FastAPI"
+database PG as "PostgreSQL"
+U -> UI : Mở báo cáo của phiên
+UI -> API : GET /research/{id}/report
+API -> PG : SELECT final_reports
+alt Chưa có báo cáo
+  PG --> API : không có bản ghi
+  API --> UI : 404
+  UI --> U : Thông báo báo cáo chưa sẵn sàng
+else Có báo cáo
+  PG --> API : markdown_content, citations_json
+  API --> UI : 200 {report}
+  UI -> UI : Render Markdown, biến [^REF_X] thành liên kết
+  UI --> U : Hiển thị báo cáo
+  opt Xem trước trích dẫn
+    U -> UI : Di chuột lên [^REF_X]
+    UI -> UI : Tra citations_json
+    UI --> U : Popover (tiêu đề, tác giả, năm, URL)
+  end
+  opt Tải Markdown
+    U -> UI : Bấm "Tải .md"
+    UI -> API : GET /research/{id}/export?format=md
+    API --> UI : Tệp .md (attachment)
+    UI --> U : Tải xuống thành công
+  end
+end
+@enduml

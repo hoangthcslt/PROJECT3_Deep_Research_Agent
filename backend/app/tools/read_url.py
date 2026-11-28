@@ -1,99 +1,207 @@
 """
-Tool: read_url — Jina Reader API with BeautifulSoup fallback
-Scrapes full web page content into clean Markdown for LLM consumption.
+Tool: read_url — Web content scraper with SSRF protection (W3-4).
 
-Maps from brainstorm: tool_api_data_contracts.md (Tool 3).
+Guards:
+- Strict SSRF protection: blocks private, loopback, link-local, multicast, and cloud metadata IPs
+- Safe redirect handling: re-verifies destination IP on each redirect hop
+- Maximum payload limit (default: 5 MB)
+- Timeout limits (connect: 5s, read: 15s)
+- Content-type validation (text/html, text/plain, text/markdown)
+- HTML sanitization: strips scripts, styles, nav, footer, headers, and comments
 """
 
+from __future__ import annotations
+
+import ipaddress
 import logging
-from datetime import datetime, timezone
+import socket
+from datetime import UTC, datetime
+from urllib.parse import urlparse
 
 import httpx
+from bs4 import BeautifulSoup
 
 from app.models.schemas import WebScrapeResult
 
 logger = logging.getLogger(__name__)
 
-JINA_READER_BASE = "https://r.jina.ai/"
+_DEFAULT_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
+_ALLOWED_CONTENT_TYPES = ("text/html", "text/plain", "text/markdown", "application/xhtml+xml")
 
 
-async def read_url(url: str) -> WebScrapeResult:
+class SSRFProtectionError(RuntimeError):
+    """Raised when an outbound URL resolves to a prohibited internal/private IP address."""
+
+
+def validate_url_safety(url: str) -> None:
     """
-    Read a web page and convert it to clean Markdown using Jina Reader API.
-    Falls back to basic extraction if Jina fails.
-    
-    Args:
-        url: The URL to read.
-    
-    Returns:
-        WebScrapeResult with title and clean markdown text.
+    Validate that target URL uses http/https and does not resolve to private or loopback IPs.
+    Raises `SSRFProtectionError` or `ValueError`.
     """
-    now = datetime.now(timezone.utc).isoformat()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Prohibited URL scheme: {parsed.scheme!r}. Only http and https are allowed.")
 
-    # ── Primary: Jina Reader API ──
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("URL is missing a valid hostname.")
+
+    # Block well-known internal hostnames directly
+    lower_host = hostname.lower()
+    if lower_host in ("localhost", "127.0.0.1", "::1", "metadata.google.internal"):
+        raise SSRFProtectionError(f"Access to loopback/metadata host blocked: {hostname}")
+
+    # Resolve IP addresses
     try:
-        jina_url = f"{JINA_READER_BASE}{url}"
-        headers = {
-            "Accept": "application/json",
-            "X-Return-Format": "markdown",
-        }
+        addr_info = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(f"Could not resolve hostname {hostname}: {exc}") from exc
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.get(jina_url, headers=headers)
+    for item in addr_info:
+        ip_str = item[4][0]
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+        except ValueError:
+            continue
 
-            if response.status_code == 200:
-                data = response.json().get("data", {})
-                content = data.get("content", "")
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_reserved
+            or ip_obj.is_multicast
+            or ip_obj.is_unspecified
+        ):
+            raise SSRFProtectionError(
+                f"URL {url!r} resolves to prohibited internal/private IP address: {ip_str}"
+            )
 
-                if content:
-                    logger.info(f"📄 read_url('{url}') → {len(content)} chars via Jina")
-                    return WebScrapeResult(
-                        url=url,
-                        title=data.get("title", "Untitled"),
-                        full_text=content,
-                        extracted_date=now,
-                    )
-    except Exception as e:
-        logger.warning(f"⚠️ Jina Reader failed for {url}: {e}")
 
-    # ── Fallback: Basic httpx + text extraction ──
+def sanitize_html(html_text: str) -> tuple[str, str]:
+    """
+    Clean HTML text: strips scripts/styles/nav/footers and returns (title, clean_text).
+    """
+    soup = BeautifulSoup(html_text, "html.parser")
+
+    # Extract title
+    title = soup.title.string.strip() if soup.title and soup.title.string else "Untitled"
+
+    # Remove non-content tags
+    for tag in soup(["script", "style", "nav", "footer", "header", "noscript", "iframe", "svg"]):
+        tag.decompose()
+
+    # Extract clean text
+    body = soup.body or soup
+    text = body.get_text(separator="\n", strip=True)
+
+    # Clean redundant whitespace lines
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    clean_text = "\n\n".join(lines)
+    return title, clean_text
+
+
+async def read_url(
+    url: str,
+    max_bytes: int = _DEFAULT_MAX_BYTES,
+    timeout_seconds: float = 15.0,
+    client: httpx.AsyncClient | None = None,
+) -> WebScrapeResult:
+    """
+    Fetch and sanitize web page content into clean text for LLM consumption.
+    Validates against SSRF before connecting and after each redirect.
+    """
+    now = datetime.now(UTC).isoformat()
+
+    # Initial SSRF check
     try:
-        async with httpx.AsyncClient(
-            timeout=20.0,
-            follow_redirects=True,
-            headers={"User-Agent": "Mozilla/5.0 (Deep Research Agent)"},
-        ) as client:
-            response = await client.get(url)
+        validate_url_safety(url)
+    except (SSRFProtectionError, ValueError) as exc:
+        logger.warning("SSRF or invalid URL blocked for %s: %s", url, exc)
+        return WebScrapeResult(
+            url=url,
+            title="Blocked: SSRF protection",
+            full_text="",
+            extracted_date=now,
+        )
 
-            if response.status_code == 200:
-                from bs4 import BeautifulSoup
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MowsisDeepResearchAgent/1.0",
+        "Accept": "text/html,text/plain,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    }
 
-                soup = BeautifulSoup(response.text, "html.parser")
+    async def _fetch(c: httpx.AsyncClient) -> tuple[str, str]:
+        current_url = url
+        hops = 0
 
-                # Remove script, style, nav elements
-                for tag in soup(["script", "style", "nav", "footer", "header"]):
-                    tag.decompose()
+        while hops < 5:
+            # Re-validate destination on each redirect hop
+            validate_url_safety(current_url)
 
-                title = soup.title.string if soup.title else "Untitled"
-                text = soup.get_text(separator="\n", strip=True)
+            resp = await c.get(
+                current_url,
+                headers=headers,
+                timeout=timeout_seconds,
+                follow_redirects=False,
+            )
 
-                # Limit text length to avoid token overflow
-                text = text[:50_000]
+            # Check redirect status
+            if resp.status_code in (301, 302, 303, 307, 308):
+                location = resp.headers.get("Location")
+                if not location:
+                    break
+                # Handle relative redirects
+                current_url = str(httpx.URL(current_url).join(location))
+                hops += 1
+                continue
 
-                logger.info(f"📄 read_url('{url}') → {len(text)} chars via fallback")
-                return WebScrapeResult(
-                    url=url,
-                    title=title,
-                    full_text=text,
-                    extracted_date=now,
-                )
-    except Exception as e:
-        logger.error(f"❌ Fallback scraping also failed for {url}: {e}")
+            if resp.status_code != 200:
+                logger.warning("read_url returned status %d for %s", resp.status_code, current_url)
+                return f"Error: HTTP {resp.status_code}", ""
 
-    # ── Both failed ──
-    return WebScrapeResult(
-        url=url,
-        title="Error: Could not read page",
-        full_text="",
-        extracted_date=now,
-    )
+            # Check Content-Type
+            content_type = resp.headers.get("Content-Type", "").lower()
+            if not any(allowed in content_type for allowed in _ALLOWED_CONTENT_TYPES):
+                logger.warning("Unsupported content-type '%s' for %s", content_type, current_url)
+                return "Error: Unsupported content-type", ""
+
+            # Check content length
+            raw_bytes = resp.content
+            if len(raw_bytes) > max_bytes:
+                logger.warning("Content length %d exceeds max %d for %s", len(raw_bytes), max_bytes, current_url)
+                raw_bytes = raw_bytes[:max_bytes]
+
+            html_text = raw_bytes.decode(resp.encoding or "utf-8", errors="replace")
+            return sanitize_html(html_text)
+
+        return "Error: Too many redirects", ""
+
+    try:
+        if client is not None:
+            title, clean_text = await _fetch(client)
+        else:
+            async with httpx.AsyncClient() as default_client:
+                title, clean_text = await _fetch(default_client)
+
+        return WebScrapeResult(
+            url=url,
+            title=title,
+            full_text=clean_text,
+            extracted_date=now,
+        )
+
+    except (SSRFProtectionError, ValueError) as exc:
+        logger.warning("SSRF blocked during fetch of %s: %s", url, exc)
+        return WebScrapeResult(
+            url=url,
+            title="Blocked: SSRF protection",
+            full_text="",
+            extracted_date=now,
+        )
+    except Exception as exc:
+        logger.error("read_url failed for %s: %s", url, exc)
+        return WebScrapeResult(
+            url=url,
+            title="Error: Could not read page",
+            full_text="",
+            extracted_date=now,
+        )

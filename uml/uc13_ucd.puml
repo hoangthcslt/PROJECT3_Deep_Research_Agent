@@ -1,0 +1,17 @@
+@startuml
+!include common.iuml
+left to right direction
+actor "Người dùng" as U
+actor "Gemini API" as LLM
+rectangle "Hệ thống Mowsis" {
+  usecase "UC-12\nTuyển chọn nguồn" as UC12
+  usecase "UC-13\nPhản hồi nguồn\n& học sở thích cá nhân" as UC13
+  usecase "UC-05\nThu thập & đọc sâu\n(áp dụng soft penalty)" as UC05
+  usecase "UC-10\nĐăng nhập Google\n& quản lý sở thích" as UC10
+}
+U --> UC13
+UC13 ..> UC12 : <<extend>>
+UC13 ..> UC10 : <<include>>
+UC05 ..> UC13 : <<use>>
+UC13 -- LLM
+@enduml

@@ -1,0 +1,34 @@
+@startuml
+!include common.iuml
+start
+:UC-01 Khởi tạo phiên nghiên cứu;
+:UC-02 Planner sinh 3-5 câu hỏi phụ;
+:UC-03 Người dùng duyệt kế hoạch (HITL 1);
+repeat
+  :UC-05 Searcher: Semantic Scholar + Tavily;
+  :UC-12 Người dùng chọn nguồn (HITL 2);
+  :UC-05 Reader: parse PDF / web;
+  :UC-06 Extractor: Claim + Evidence, lưu Qdrant;
+  if (ENABLE_NEO4J?) then (bật)
+    :KG Builder ghi đồ thị vào Neo4j;
+  endif
+  :UC-06 Reflector tính Coverage Score;
+repeat while (Coverage < 0.75 và loop < 3?) is (có) not (không)
+repeat
+  :UC-07 Synthesizer viết (hoặc viết lại) báo cáo 5 phần;
+  :UC-07 Citation Guardrail kiểm định;
+repeat
+  :UC-14 Người dùng review báo cáo (HITL 3);
+  if (Yêu cầu viết lại?) then (có)
+    :Synthesizer viết lại phần được chọn;
+  endif
+repeat while (Chưa phê duyệt?) is (có) not (đã duyệt)
+  :UC-14 Người dùng review báo cáo (HITL 3);
+repeat while (Yêu cầu chỉnh sửa?) is (có) not (phê duyệt)
+:UC-08/09/11 Xem, khám phá đồ thị, xuất bản;
+stop
+note right
+  UC-04 (WebSocket) chạy song song
+  suốt toàn bộ phiên để stream sự kiện.
+end note
+@enduml

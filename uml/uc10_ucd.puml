@@ -1,0 +1,17 @@
+@startuml
+!include common.iuml
+left to right direction
+actor "Người dùng" as U
+actor "Google OAuth2" as GO
+rectangle "Hệ thống Mowsis" {
+  usecase "UC-01\nKhởi tạo chủ đề" as UC01
+  usecase "UC-10\nĐăng nhập Google\n& quản lý hồ sơ sở thích" as UC10
+  usecase "Đăng nhập Google\nOAuth2" as LOGIN
+  usecase "Xem / chỉnh sửa\nsở thích" as PREF
+}
+U --> UC10
+UC10 ..> UC01 : <<extend>>
+UC10 ..> LOGIN : <<include>>
+UC10 ..> PREF : <<include>>
+LOGIN -- GO
+@enduml

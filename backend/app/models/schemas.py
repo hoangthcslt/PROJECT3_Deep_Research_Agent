@@ -3,9 +3,9 @@ Pydantic v2 models for data contracts across the entire pipeline.
 Maps directly from brainstorm: tool_api_data_contracts.md
 """
 
-from typing import Dict, List, Any, Optional
-from pydantic import BaseModel, Field
+from typing import Any
 
+from pydantic import BaseModel, Field
 
 # ═══════════════════════════════════════════════
 #  Research Planning Models
@@ -28,23 +28,36 @@ class ResearchSubQuestion(BaseModel):
 #  Source & Document Models
 # ═══════════════════════════════════════════════
 
+class AuthorInfo(BaseModel):
+    """Author detail containing identifier and display name."""
+    author_id: str | None = Field(default=None, description="Semantic Scholar authorId or generated hash")
+    name: str = Field(description="Author display name")
+
+
 class SourceMetadata(BaseModel):
     """Metadata for a discovered source (paper, web article, uploaded PDF)."""
     source_id: str = Field(description="Unique reference ID, e.g. 'REF_1', 'REF_2'")
-    url: Optional[str] = None
+    url: str | None = None
     title: str
-    authors: List[str] = Field(default_factory=list)
-    year: Optional[int] = None
+    authors: list[str] = Field(default_factory=list)
+    author_details: list[AuthorInfo] = Field(default_factory=list)
+    year: int | None = None
+    doi: str | None = Field(default=None, description="DOI identifier, e.g. '10.48550/arXiv.1706.03762'")
     source_type: str = Field(description="'paper', 'webpage', 'uploaded_pdf'")
-    content_snippet: Optional[str] = Field(
+    content_snippet: str | None = Field(
         default=None,
         description="Short snippet or abstract for preview"
     )
+    tier: int = Field(
+        default=2,
+        description="Source trust level: 1=Academic, 2=Official docs, 3=Blogs"
+    )
     credibility_tier: int = Field(
         default=2,
-        description="Source trust level: 1=High (academic), 2=Medium (official docs), 3=Low (blogs)"
+        description="Alias for tier"
     )
-    citation_count: Optional[int] = None
+    citation_count: int | None = None
+    approved: bool = Field(default=True, description="HITL approval state")
 
 
 # ═══════════════════════════════════════════════
@@ -55,7 +68,7 @@ class ExtractedFinding(BaseModel):
     """A key finding extracted from a document with evidence and source mapping."""
     claim: str = Field(description="The core claim or factual finding")
     evidence: str = Field(description="Supporting evidence or quote from the source")
-    source_ids: List[str] = Field(description="References back to SourceMetadata.source_id")
+    source_ids: list[str] = Field(description="References back to SourceMetadata.source_id")
     confidence_score: float = Field(
         ge=0.0, le=1.0,
         description="Confidence level from 0.0 to 1.0"
@@ -71,9 +84,9 @@ class Entity(BaseModel):
 
 class ExtractedKnowledge(BaseModel):
     """Complete knowledge extraction result from a document."""
-    findings: List[ExtractedFinding] = Field(default_factory=list)
-    entities: List[Entity] = Field(default_factory=list)
-    citations: List[str] = Field(
+    findings: list[ExtractedFinding] = Field(default_factory=list)
+    entities: list[Entity] = Field(default_factory=list)
+    citations: list[str] = Field(
         default_factory=list,
         description="Authors/sources cited within the document"
     )
@@ -94,12 +107,14 @@ class PaperSearchResult(BaseModel):
     """Result from Semantic Scholar API search."""
     paper_id: str
     title: str
-    abstract: Optional[str] = "No abstract available"
-    authors: List[str] = Field(default_factory=list)
+    abstract: str | None = "No abstract available"
+    authors: list[str] = Field(default_factory=list)
+    author_details: list[AuthorInfo] = Field(default_factory=list)
     citation_count: int = 0
-    year: Optional[int] = None
+    year: int | None = None
+    doi: str | None = None
     url: str
-    open_access_pdf: Optional[str] = None
+    open_access_pdf: str | None = None
 
 
 class WebSearchResult(BaseModel):
@@ -122,8 +137,10 @@ class PDFParseResult(BaseModel):
     """Result from parsing an uploaded PDF."""
     file_path: str
     page_count: int
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
     tables_detected: int = 0
+    is_scanned: bool = Field(default=False, description="True if PDF appears to be a scanned image lacking OCR text layer")
+    warning: str | None = None
     full_text: str
 
 
@@ -133,36 +150,71 @@ class PDFParseResult(BaseModel):
 
 class ResearchStartRequest(BaseModel):
     """Request body for POST /api/v1/research/start"""
-    question: str = Field(min_length=10, description="The research question")
+    question: str = Field(min_length=5, description="The research question")
     depth: str = Field(
         default="standard",
-        description="Research depth: 'quick' (1 loop), 'standard' (2 loops), 'deep' (3 loops)"
+        pattern="^(quick|standard|deep)$",
+        description="Research depth: 'quick' (1 loop), 'standard' (2 loops), 'deep' (3 loops)",
     )
-    urls: List[str] = Field(
+    year_from: int | None = Field(default=None, ge=1950, le=2100)
+    year_to: int | None = Field(default=None, ge=1950, le=2100)
+    urls: list[str] = Field(
         default_factory=list,
-        description="Optional list of URLs for the agent to prioritize reading"
+        description="Optional list of URLs for the agent to prioritize reading",
     )
 
 
 class ResearchStartResponse(BaseModel):
     """Response body for POST /api/v1/research/start"""
     session_id: str
-    status: str = "started"
+    status: str = "INITIALIZED"
 
 
 class ResearchResumeRequest(BaseModel):
     """Request body for POST /api/v1/research/{session_id}/resume (HITL response)"""
-    action: str = Field(description="'approve', 'modify', 'feedback'")
-    payload: Dict[str, Any] = Field(
+    action: str = Field(description="'approve', 'modify', 'rewrite', 'cancel'")
+    payload: dict[str, Any] = Field(
         default_factory=dict,
-        description="Modified plan, selected sources, or feedback text"
+        description="Modified plan, approved_source_ids, or rewrite feedback & sections",
     )
+    # Top-level convenience fields matching Spec 02 body `{action, ...}`
+    plan: list[dict[str, Any]] | None = None
+    approved_source_ids: list[str] | None = None
+    feedback: str | None = None
+    sections: list[str] | None = None
+
+
+class ResearchSessionStatusResponse(BaseModel):
+    """Response body for GET /api/v1/research/{session_id} and resume/cancel."""
+    session_id: str
+    research_question: str
+    depth: str
+    status: str
+    loop_count: int = 0
+    rewrite_count: int = 0
+    max_rewrites: int = 2
+    tokens_used: int = 0
+    token_budget: int = 150_000
+    coverage_score: float = 0.0
+    pending_interrupt: dict[str, Any] | None = None
+    created_at: str
+    updated_at: str
+
+
+class ResearchReportResponse(BaseModel):
+    """Response body for GET /api/v1/research/{session_id}/report"""
+    session_id: str
+    status: str
+    markdown_content: str
+    citations: list[dict[str, Any]] = Field(default_factory=list)
+    evaluation_scores: dict[str, Any] = Field(default_factory=dict)
 
 
 class GraphDataResponse(BaseModel):
     """Response body for GET /api/v1/research/{session_id}/graph"""
-    nodes: List[Dict[str, Any]] = Field(default_factory=list)
-    links: List[Dict[str, Any]] = Field(default_factory=list)
+    enabled: bool = True
+    nodes: list[dict[str, Any]] = Field(default_factory=list)
+    links: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ═══════════════════════════════════════════════
@@ -176,4 +228,4 @@ class WSMessage(BaseModel):
                     "'REPORT_CHUNK', 'DONE', 'ERROR'"
     )
     timestamp: str
-    data: Dict[str, Any] = Field(default_factory=dict)
+    data: dict[str, Any] = Field(default_factory=dict)

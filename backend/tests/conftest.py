@@ -1,0 +1,82 @@
+"""
+Shared pytest configuration.
+
+- Tests are auto-marked by folder: tests/unit -> `unit`, tests/integration -> `integration`,
+  tests/e2e -> `e2e`.
+- Unit tests run with outbound network blocked (only loopback is allowed, which asyncio
+  needs internally on Windows). A unit test that tries to reach the internet fails loudly.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import socket
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+_TESTS_DIR = Path(__file__).parent
+_FOLDER_MARKERS = {"unit": "unit", "integration": "integration", "e2e": "e2e"}
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Attach a marker to each test based on the sub-folder it lives in."""
+    for item in items:
+        try:
+            rel = Path(str(item.fspath)).resolve().relative_to(_TESTS_DIR.resolve())
+        except ValueError:
+            continue
+        marker = _FOLDER_MARKERS.get(rel.parts[0]) if rel.parts else None
+        if marker:
+            item.add_marker(getattr(pytest.mark, marker))
+
+
+class NetworkBlockedError(RuntimeError):
+    """Raised when a unit test attempts an outbound network connection."""
+
+
+def _is_loopback(address: Any) -> bool:
+    if not isinstance(address, tuple) or not address:
+        return True  # AF_UNIX paths and similar local sockets
+    host = address[0]
+    if host in ("localhost", ""):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@pytest.fixture(autouse=True)
+def _block_network_in_unit_tests(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """Block non-loopback socket connections for tests marked `unit`."""
+    if request.node.get_closest_marker("unit") is None:
+        yield
+        return
+
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+
+    def guarded_connect(self: socket.socket, address: Any) -> Any:
+        if not _is_loopback(address):
+            raise NetworkBlockedError(f"Unit tests must not use the network (tried {address!r})")
+        return real_connect(self, address)
+
+    def guarded_connect_ex(self: socket.socket, address: Any) -> Any:
+        if not _is_loopback(address):
+            raise NetworkBlockedError(f"Unit tests must not use the network (tried {address!r})")
+        return real_connect_ex(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+    yield
+
+
+@pytest.fixture
+def fixtures_dir() -> Path:
+    """Path to tests/fixtures (sample PDFs, recorded responses, golden runs)."""
+    return _TESTS_DIR / "fixtures"

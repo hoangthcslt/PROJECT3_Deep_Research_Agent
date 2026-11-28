@@ -1,0 +1,23 @@
+@startuml
+!include common.iuml
+left to right direction
+hide circle
+hide members
+skinparam class {
+  BackgroundColor<<boundary>> #E3F2FD
+  BackgroundColor<<control>> #FFF3E0
+  BackgroundColor<<entity>> #E8F5E9
+  BackgroundColor<<actor>> #F5F5F5
+}
+class "Hệ thống" as A <<actor>>
+class "SynthesizerNode" as C0 <<control>>
+class "CitationGuard" as C1 <<control>>
+class "Report" as E0 <<entity>>
+class "Citation" as E1 <<entity>>
+class "Finding" as E2 <<entity>>
+A --> C0
+C0 ..> C1 : uses
+C0 --> E0
+C0 --> E1
+C0 --> E2
+@enduml

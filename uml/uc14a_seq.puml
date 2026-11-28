@@ -1,0 +1,29 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "ReportReviewPanel"
+control API as "FastAPI"
+control LG as "LangGraph Engine"
+database PG as "PostgreSQL"
+LG -> LG : interrupt(REPORT_REVIEW)
+LG --> API : status = WAITING_REPORT_APPROVAL
+API --> UI : WS event WAITING_REPORT_APPROVAL (bản nháp + trích dẫn)
+UI --> U : Hiển thị báo cáo nháp
+alt Phê duyệt
+  U -> UI : Bấm "Phê duyệt báo cáo"
+  UI -> API : POST /research/{id}/resume {action: approve}
+  API -> LG : Command(resume = approve)
+  LG -> PG : INSERT final_reports, status = COMPLETED
+  LG --> API : emit RESEARCH_COMPLETED
+  API --> UI : WS event RESEARCH_COMPLETED
+  UI --> U : Chuyển sang xem và xuất báo cáo (UC-08)
+else Hủy
+  U -> UI : Bấm "Hủy"
+  UI -> API : POST /research/{id}/cancel
+  API -> PG : status = CANCELLED
+  API --> UI : 200 OK
+else Yêu cầu viết lại
+  U -> UI : Chuyển sang luồng viết lại (xem phần 2)
+end
+@enduml

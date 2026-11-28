@@ -1,132 +1,191 @@
 """
 Node 2: Multi-Source Searcher
-Executes search queries across Semantic Scholar and Tavily based on
-the approved research plan or knowledge gaps from previous loops.
+Executes academic searches (Semantic Scholar) and web searches (Tavily)
+based on approved sub-questions or knowledge gaps from previous reflection loops.
 
-Maps from brainstorm: agent_flow_state_machine.md (Node 2).
+Spec compliance:
+- docs/spec/00_overview.md
+- docs/spec/01_use_cases.md (UC-05)
+- docs/plan.md (W4-1, W4-2)
+- Rule 2: LLM/Tool execution only; interrupt() is in source_curation node.
 """
 
-import logging
-from typing import Any, Dict
+from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+from typing import Any
+
+from app.config import settings
 from app.graph.state import DeepResearchState
-from app.models.schemas import SourceMetadata
-from app.tools.search_papers import search_papers
-from app.tools.search_web import search_web
+from app.models.schemas import AuthorInfo, SourceMetadata
+from app.tools.search_papers import search_papers as default_search_papers
+from app.tools.search_web import search_web as default_search_web
 
 logger = logging.getLogger(__name__)
 
 
-async def searcher_node(state: DeepResearchState) -> Dict[str, Any]:
+def _classify_tier(url: str | None, source_type: str) -> int:
     """
-    Execute search queries from pending sub-questions or knowledge gaps.
-    Routes to appropriate search provider based on target_source.
-    Deduplicates results against existing sources_found.
+    Tier 1: Academic peer-reviewed (.edu, .gov, arxiv, ieee, acm, springer, etc.)
+    Tier 2: Official vendor documentation, Github, Cloud docs
+    Tier 3: General web blogs and forums
     """
-    logger.info("🔍 Searcher: Starting multi-source search...")
+    if source_type == "paper":
+        return 1
+
+    if not url:
+        return 2
+
+    url_lower = url.lower()
+    tier_1_domains = [
+        ".edu", ".gov", "arxiv.org", "ieee.org", "acm.org",
+        "semanticscholar.org", "nature.com", "springer.com",
+        "sciencedirect.com", "biorxiv.org", "openreview.net",
+    ]
+    tier_2_domains = [
+        "github.com", "docs.", "cloud.google.com", "aws.amazon.com",
+        "huggingface.co", "openai.com", "anthropic.com", "langchain.com",
+        "microsoft.com", "deepmind.google",
+    ]
+
+    for d in tier_1_domains:
+        if d in url_lower:
+            return 1
+    for d in tier_2_domains:
+        if d in url_lower:
+            return 2
+    return 3
+
+
+async def searcher_node(
+    state: DeepResearchState,
+    *,
+    search_papers_fn: Callable[..., Any] | None = None,
+    search_web_fn: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Executes search queries and collects candidate sources.
+    Receives search functions as injectable dependencies for testing.
+    """
+    if state.get("status") in ("FAILED", "CANCELLED"):
+        return {}
+
+    logger.info("🔍 Searcher: Starting multi-source retrieval...")
 
     loop_count = state.get("loop_count", 0)
-    existing_urls = {
-        s.url for s in state.get("sources_found", []) if s.url
-    }
+    existing_sources = list(state.get("sources") or state.get("sources_found") or [])
+    existing_urls = {s.url for s in existing_sources if s.url}
+    existing_dois = {s.doi for s in existing_sources if s.doi}
 
-    new_sources: list[SourceMetadata] = []
-    errors: list[str] = []
+    paper_searcher = search_papers_fn or default_search_papers
+    web_searcher = search_web_fn or default_search_web
 
-    # ── Determine what to search ──
+    # Determine queries to execute
     if loop_count == 0:
-        # First iteration: use research plan sub-questions
         queries = [
             (sq.question, sq.target_source, sq.id)
             for sq in state.get("research_plan", [])
-            if sq.status == "pending"
         ]
     else:
-        # Subsequent iterations: use knowledge gaps from reflector
         queries = [
             (gap.suggested_query, gap.target_source, f"gap_{i}")
             for i, gap in enumerate(state.get("knowledge_gaps", []))
         ]
 
-    # ── Execute searches ──
-    ref_counter = len(state.get("sources_found", []))
+    new_sources: list[SourceMetadata] = []
+    errors: list[str] = []
+    ref_counter = len(existing_sources)
 
-    for query_text, source_type, query_id in queries:
+    scholar_calls = 0
+    tavily_calls = 0
+
+    for query_text, target_source, _qid in queries:
         try:
-            if source_type == "academic":
-                results = await search_papers(query_text, max_results=5)
+            if target_source == "academic":
+                if scholar_calls >= settings.max_scholar_calls:
+                    logger.info("Soft cap reached for Semantic Scholar calls; skipping further calls")
+                    continue
+
+                scholar_calls += 1
+                year_range = state.get("year_range")
+                year_from, year_to = year_range if year_range else (None, None)
+                results = await paper_searcher(
+                    query=query_text,
+                    max_results=5,
+                    year_from=year_from,
+                    year_to=year_to,
+                )
                 for r in results:
-                    if r.url not in existing_urls:
-                        ref_counter += 1
-                        new_sources.append(SourceMetadata(
-                            source_id=f"REF_{ref_counter}",
-                            url=r.url,
-                            title=r.title,
-                            authors=r.authors,
-                            year=r.year,
-                            source_type="paper",
-                            content_snippet=r.abstract,
-                            credibility_tier=1,
-                            citation_count=r.citation_count,
-                        ))
+                    if (r.url and r.url in existing_urls) or (r.doi and r.doi in existing_dois):
+                        continue
+
+                    ref_counter += 1
+                    src = SourceMetadata(
+                        source_id=f"REF_{ref_counter}",
+                        url=r.url,
+                        title=r.title,
+                        authors=r.authors,
+                        author_details=r.author_details or [AuthorInfo(name=a) for a in r.authors],
+                        year=r.year,
+                        doi=r.doi,
+                        source_type="paper",
+                        content_snippet=r.abstract,
+                        tier=1,
+                        credibility_tier=1,
+                        citation_count=r.citation_count,
+                        approved=True,
+                    )
+                    new_sources.append(src)
+                    if r.url:
                         existing_urls.add(r.url)
+                    if r.doi:
+                        existing_dois.add(r.doi)
 
-            elif source_type == "web":
-                results = await search_web(query_text, max_results=5)
-                for r in results:
-                    if r.url not in existing_urls:
-                        ref_counter += 1
-                        new_sources.append(SourceMetadata(
-                            source_id=f"REF_{ref_counter}",
-                            url=r.url,
-                            title=r.title,
-                            authors=[],
-                            year=None,
-                            source_type="webpage",
-                            content_snippet=r.content_snippet,
-                            credibility_tier=_classify_credibility(r.url),
-                        ))
-                        existing_urls.add(r.url)
+            else:  # "web"
+                if tavily_calls >= settings.max_tavily_calls:
+                    logger.info("Soft cap reached for Tavily calls; skipping further calls")
+                    continue
 
-            logger.info(f"🔍 Searcher: '{query_text}' ({source_type}) → {len(results)} results")
+                tavily_calls += 1
+                results = await web_searcher(query=query_text, max_results=5)
+                for wr in results:
+                    if wr.url and wr.url in existing_urls:
+                        continue
 
-        except Exception as e:
-            error_msg = f"Search failed for '{query_text}': {str(e)}"
-            logger.error(f"❌ {error_msg}")
-            errors.append(error_msg)
+                    ref_counter += 1
+                    tier = _classify_tier(wr.url, "webpage")
+                    src = SourceMetadata(
+                        source_id=f"REF_{ref_counter}",
+                        url=wr.url,
+                        title=wr.title,
+                        authors=[],
+                        author_details=[],
+                        year=None,
+                        doi=None,
+                        source_type="webpage",
+                        content_snippet=wr.content_snippet,
+                        tier=tier,
+                        credibility_tier=tier,
+                        citation_count=None,
+                        approved=True,
+                    )
+                    new_sources.append(src)
+                    if wr.url:
+                        existing_urls.add(wr.url)
 
-    logger.info(f"🔍 Searcher: Total new sources found: {len(new_sources)}")
+            logger.info(f"🔍 Searcher: '{query_text}' ({target_source}) -> {len(results)} results")
+
+        except Exception as exc:
+            err_msg = f"Search query '{query_text}' failed: {str(exc)}"
+            logger.error(f"❌ {err_msg}")
+            errors.append(err_msg)
+
+    logger.info(f"🔍 Searcher: Discovered {len(new_sources)} new candidates (Total: {len(existing_sources) + len(new_sources)})")
 
     return {
+        "sources": new_sources,
         "sources_found": new_sources,
+        "status": "WAITING_SOURCE_CURATION",
         "errors": errors,
     }
-
-
-def _classify_credibility(url: str) -> int:
-    """
-    Classify source credibility based on domain.
-    Tier 1: Academic (.edu, .gov, arxiv, ieee, acm)
-    Tier 2: Official docs (github.com, official company blogs)
-    Tier 3: Personal blogs, forums
-    """
-    url_lower = url.lower()
-
-    tier_1_domains = [
-        ".edu", ".gov", "arxiv.org", "ieee.org", "acm.org",
-        "semanticscholar.org", "nature.com", "springer.com",
-        "sciencedirect.com",
-    ]
-    tier_2_domains = [
-        "github.com", "docs.", "cloud.google.com", "aws.amazon.com",
-        "huggingface.co", "openai.com", "anthropic.com",
-        "langchain.com",
-    ]
-
-    for domain in tier_1_domains:
-        if domain in url_lower:
-            return 1
-    for domain in tier_2_domains:
-        if domain in url_lower:
-            return 2
-    return 3

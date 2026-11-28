@@ -1,0 +1,28 @@
+@startuml
+!include common.iuml
+|Người dùng|
+start
+:Chọn định dạng xuất (PDF hoặc BibTeX);
+|Hệ thống|
+:Đọc final_reports từ PostgreSQL;
+if (Có báo cáo?) then (không)
+  :Trả 404;
+  |Người dùng|
+  :Thấy thông báo lỗi;
+  stop
+else (có)
+  if (Định dạng?) then (PDF)
+    |Hệ thống|
+    :Chuyển Markdown sang HTML sang PDF;
+  else (BibTeX)
+    :Dựng entry BibTeX từ citations_json;
+    if (Thiếu DOI hoặc metadata?) then (có)
+      :Dùng @misc kèm url;
+    endif
+  endif
+endif
+:Trả tệp tải xuống;
+|Người dùng|
+:Nhận tệp;
+stop
+@enduml

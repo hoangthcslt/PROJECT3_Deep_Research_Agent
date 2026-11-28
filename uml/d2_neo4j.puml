@@ -1,0 +1,29 @@
+@startuml
+!include common.iuml
+hide circle
+class Concept <<node>> {
+  name : String
+  description : String
+}
+class Source <<node>> {
+  source_id : String
+  session_id : String
+  title : String
+  url : String
+  year : Integer
+}
+class Author <<node>> {
+  name : String
+  author_id : String
+}
+class Finding <<node>> {
+  claim : String
+  session_id : String
+  confidence : Float
+}
+Author --> Source : AUTHORED
+Source --> Source : CITES
+Source --> Concept : DISCUSSES
+Finding --> Source : EXTRACTED_FROM
+Finding --> Concept : SUPPORTS / CONTRADICTS
+@enduml

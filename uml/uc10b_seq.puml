@@ -1,0 +1,22 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "Login / Settings"
+control API as "FastAPI (Auth)"
+database PG as "PostgreSQL"
+U -> UI : Mở "Sở thích của tôi"
+UI -> API : GET /me/preferences
+API -> PG : SELECT user_preferences
+PG --> API : preferences
+API --> UI : preferences
+UI --> U : Miền bị loại, mẫu không thích, loại ưa thích, min_citation_count
+opt Chỉnh sửa
+  U -> UI : Thêm / sửa / xóa quy tắc
+  UI -> API : PUT /me/preferences
+  API -> PG : UPDATE user_preferences
+  API --> UI : 200 OK
+  UI --> U : Đã lưu
+end
+@enduml
+@enduml

@@ -1,0 +1,28 @@
+@startuml
+!include common.iuml
+|Giao diện (UI)|
+start
+:Mở WebSocket /ws/{session_id};
+|Hệ thống|
+if (Session tồn tại?) then (không)
+  :Từ chối kết nối;
+  stop
+else (có)
+  :Chấp nhận kết nối và replay sự kiện đã đệm;
+endif
+repeat
+  :Nhận sự kiện từ LangGraph;
+  :Đẩy sự kiện JSON về client;
+  |Giao diện (UI)|
+  :Cập nhật log, tiến trình, token;
+  if (Mất kết nối?) then (có)
+    :Auto-reconnect kèm last_event_id;
+    |Hệ thống|
+    :Replay sự kiện bị lỡ;
+  endif
+repeat while (Chưa có COMPLETED hoặc ERROR?) is (đúng) not (xong)
+:Đóng kết nối;
+|Giao diện (UI)|
+:Hiển thị trạng thái cuối;
+stop
+@enduml

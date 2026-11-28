@@ -1,0 +1,44 @@
+@startuml
+!include common.iuml
+autonumber
+control LG as "LangGraph Engine"
+control SR as "Searcher Node"
+control RD as "Reader Node"
+database PG as "PostgreSQL"
+participant SS as "Semantic Scholar API"
+participant TV as "Tavily API"
+participant PARSER as "PyMuPDF4LLM"
+LG -> SR : run(state, sub-questions đã duyệt)
+opt Người dùng đã đăng nhập
+  SR -> PG : Đọc user_preferences
+  PG --> SR : negative_domains, disliked_patterns, ...
+end
+par Tìm song song
+  SR -> SS : search_papers(query, year_range)
+  SS --> SR : papers (DOI, citation_count, authors, url)
+  note right of SS : Rate limit 1 req/s (aiolimiter)\n429: backoff (tenacity) + cache SQLite
+else
+  SR -> TV : search_web(query)
+  TV --> SR : web results (url, nội dung sạch)
+end
+SR -> SR : Lọc trùng theo DOI / URL, gán tier 1-3
+opt Có hồ sơ sở thích
+  SR -> SR : Áp dụng soft penalty (UC-13)
+end
+SR --> LG : 10-15 nguồn ứng viên
+LG -> LG : UC-12 tuyển chọn nguồn (nếu bật)
+LG -> RD : run(nguồn đã chọn)
+loop Với mỗi nguồn được chọn
+  alt Nguồn là PDF
+    RD -> PARSER : parse(pdf_url)
+    PARSER --> RD : Markdown (đa cột, bảng)
+  else Nguồn là trang web
+    RD -> TV : extract(url)
+    TV --> RD : nội dung sạch
+  end
+  opt Lỗi (URL chết, chặn bot)
+    RD -> RD : Bỏ qua, chọn nguồn thay thế hợp lệ
+  end
+end
+RD --> LG : documents (Markdown + metadata)
+@enduml

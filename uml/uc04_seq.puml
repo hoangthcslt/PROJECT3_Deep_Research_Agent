@@ -1,0 +1,29 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "ResearchProgress.tsx"
+control WS as "WebSocket Manager\n(FastAPI)"
+control LG as "LangGraph Engine"
+database PG as "PostgreSQL"
+UI -> WS : Kết nối ws://.../ws/{session_id}
+WS -> PG : Kiểm tra session tồn tại
+alt Session không tồn tại
+  WS --> UI : Đóng kết nối (mã lỗi)
+else Session hợp lệ
+  WS --> UI : Chấp nhận + replay sự kiện đã đệm
+  loop Trong suốt phiên nghiên cứu
+    LG -> WS : emit event (NODE_STARTED, THOUGHT_DELTA, PAPERS_FOUND, TOKEN_USAGE, HITL_INTERRUPT, NODE_COMPLETED)
+    WS -> WS : Ghi vào bộ đệm sự kiện (event_id)
+    WS --> UI : Push event JSON
+    UI --> U : Cập nhật log, thanh tiến trình, token và ngân sách
+  end
+  opt Mất kết nối mạng
+    UI -> UI : Auto-reconnect (backoff)
+    UI -> WS : Kết nối lại kèm last_event_id
+    WS --> UI : Replay các sự kiện bị lỡ
+  end
+  LG -> WS : emit RESEARCH_COMPLETED hoặc ERROR
+  WS --> UI : Push sự kiện cuối + đóng kết nối
+end
+@enduml

@@ -1,0 +1,26 @@
+@startuml
+!include common.iuml
+top to bottom direction
+node "Trình duyệt người dùng" as BR
+node "Docker Compose (máy host)" {
+  node "frontend\nReact + Vite" as FE
+  node "backend\nFastAPI + LangGraph" as BE
+  database "postgres :5432" as PG
+  database "qdrant :6333" as QD
+  database "neo4j :7474" as N4
+  folder "Local File Storage\n(PDF tải lên)" as FS
+}
+cloud "Dịch vụ ngoài (Internet)" as EXT {
+  [Gemini API] as GEM
+  [Semantic Scholar] as SS
+  [Tavily] as TV
+  [Google OAuth2] as GO
+}
+BR --> FE : HTTP
+BR --> BE : REST / WebSocket
+BE --> PG
+BE --> QD
+BE --> N4
+BE --> FS
+BE --> EXT : HTTPS
+@enduml

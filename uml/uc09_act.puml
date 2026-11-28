@@ -1,0 +1,32 @@
+@startuml
+!include common.iuml
+|Người dùng|
+start
+:Mở tab Knowledge Graph;
+|Hệ thống|
+if (ENABLE_NEO4J bật?) then (không)
+  :Trả enabled = false;
+  |Người dùng|
+  :Thấy thông báo đồ thị đang tắt;
+  stop
+else (có)
+  :Truy vấn Cypher lấy nút và cạnh;
+  if (Neo4j phản hồi?) then (không)
+    :Trả lỗi 503;
+    |Người dùng|
+    :Thấy thông báo lỗi;
+    stop
+  else (có)
+    :Trả nodes và edges;
+  endif
+endif
+|Người dùng|
+:Xem đồ thị, zoom, pan, lọc;
+while (Click nút?) is (có)
+  |Hệ thống|
+  :Truy vấn chi tiết nút và láng giềng;
+  |Người dùng|
+  :Xem panel chi tiết;
+endwhile (không)
+stop
+@enduml

@@ -1,92 +1,65 @@
 """
-REST API Routes for Research Operations.
-Handles session creation, PDF upload, HITL resume, and graph data retrieval.
+REST API Routes for Research Operations (W5-1, W5-5, W5-7).
 
-Maps from brainstorm: system_prompt_api_schema.md (REST Endpoints Schema).
+Spec compliance:
+- docs/spec/02_data_and_api.md (REST endpoints & error codes 422, 404, 409, 503)
+- docs/spec/01_use_cases.md (UC-01, UC-03, UC-08, UC-09, UC-12, UC-14)
 """
 
-import logging
-import os
-import uuid
-from pathlib import Path
+from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
+import logging
+from typing import Any
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.config import settings
+from app.guardrails.content_safety import check_content_safety
 from app.models.schemas import (
+    GraphDataResponse,
+    ResearchReportResponse,
+    ResearchResumeRequest,
+    ResearchSessionStatusResponse,
     ResearchStartRequest,
     ResearchStartResponse,
-    ResearchResumeRequest,
-    GraphDataResponse,
 )
-from app.guardrails.content_safety import check_content_safety
-from app.graph.workflow import research_graph
 from app.services.neo4j_service import neo4j_service
+from app.services.session_runner import (
+    SessionConflictError,
+    SessionNotFoundError,
+    SessionValidationError,
+    session_runner,
+)
+from app.services.upload_service import PDFValidationError, save_validated_pdf
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# In-memory session store (upgrade to PostgreSQL/Redis for production)
-_active_sessions: dict = {}
-
-# Upload directory
-UPLOAD_DIR = Path(__file__).parent.parent.parent / "uploads"
-UPLOAD_DIR.mkdir(exist_ok=True)
-
 
 @router.post("/start", response_model=ResearchStartResponse)
-async def start_research(request: ResearchStartRequest):
+async def start_research(request: ResearchStartRequest) -> ResearchStartResponse:
     """
     POST /api/v1/research/start
-    Initialize a new research session and start the LangGraph pipeline.
+    Validate topic safety, create session, and launch LangGraph pipeline as a background task.
     """
-    # ── Content Safety Check ──
+    if request.year_from and request.year_to and request.year_from > request.year_to:
+        raise HTTPException(status_code=422, detail="year_from must be <= year_to.")
+
     rejection = check_content_safety(request.question)
     if rejection:
-        raise HTTPException(status_code=400, detail=rejection)
+        raise HTTPException(status_code=422, detail=rejection)
 
-    # ── Create session ──
-    session_id = str(uuid.uuid4())
-
-    # Map depth to max_loops
-    depth_map = {"quick": 1, "standard": 2, "deep": 3}
-    max_loops = depth_map.get(request.depth, 2)
-
-    # ── Prepare initial state ──
-    initial_state = {
-        "research_question": request.question,
-        "session_id": session_id,
-        "user_uploaded_files": [],
-        "plan_approved": False,
-        "report_approved": False,
-        "user_feedback": None,
-        "research_plan": [],
-        "loop_count": 0,
-        "max_loops": max_loops,
-        "sources_found": [],
-        "documents_read": [],
-        "extracted_findings": [],
-        "knowledge_gaps": [],
-        "reflection_summary": "",
-        "report_draft": None,
-        "final_report": None,
-        "errors": [],
-    }
-
-    # Store session reference
-    _active_sessions[session_id] = {
-        "state": initial_state,
-        "status": "started",
-    }
-
-    # ── Launch graph execution (async, non-blocking) ──
-    # In production, this would be handled by a task queue (Celery, etc.)
-    # For now, the WebSocket handler manages the streaming execution
-    logger.info(f"🚀 Research session started: {session_id}")
+    record = await session_runner.start_session(
+        question=request.question,
+        depth=request.depth,
+        year_from=request.year_from,
+        year_to=request.year_to,
+    )
+    logger.info("Research session started: %s", record.session_id)
 
     return ResearchStartResponse(
-        session_id=session_id,
-        status="started",
+        session_id=record.session_id,
+        status=record.status,
     )
 
 
@@ -94,67 +67,128 @@ async def start_research(request: ResearchStartRequest):
 async def upload_pdf(
     file: UploadFile = File(...),
     session_id: str = Form(...),
-):
+) -> dict[str, Any]:
     """
     POST /api/v1/research/upload-pdf
-    Upload a PDF file for the agent to analyze.
+    Safely validate MIME/magic bytes (%PDF-), size (<= 25 MB), sanitize filename,
+    and store outside the web root (W5-7).
     """
-    if not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are accepted.")
+    try:
+        # Ensure session exists before accepting file
+        session_runner.get_record(session_id)
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    if file.size and file.size > 10 * 1024 * 1024:  # 10MB limit
-        raise HTTPException(status_code=400, detail="File size exceeds 10MB limit.")
-
-    # Save to upload directory
-    file_id = str(uuid.uuid4())
-    file_path = UPLOAD_DIR / f"{file_id}_{file.filename}"
-
-    content = await file.read()
-    with open(file_path, "wb") as f:
-        f.write(content)
-
-    # Update session state
-    if session_id in _active_sessions:
-        _active_sessions[session_id]["state"]["user_uploaded_files"].append(
-            str(file_path)
+    try:
+        content = await file.read()
+        saved = await save_validated_pdf(
+            session_id=session_id,
+            filename=file.filename,
+            content=content,
+            content_type=file.content_type,
         )
+    except PDFValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        await file.close()
 
-    logger.info(f"📄 PDF uploaded: {file.filename} → {file_path}")
+    session_runner.attach_uploaded_file(session_id, str(saved.stored_path))
+    logger.info("Safe PDF uploaded for session=%s file_id=%s (%d bytes)", session_id, saved.file_id, saved.size_bytes)
 
     return {
-        "file_id": file_id,
-        "filename": file.filename,
-        "pages": 0,  # Will be determined during parsing
+        "file_id": saved.file_id,
+        "filename": saved.safe_name,
+        "size_bytes": saved.size_bytes,
         "status": "uploaded",
     }
 
 
-@router.post("/{session_id}/resume")
-async def resume_research(session_id: str, request: ResearchResumeRequest):
+@router.get("/{session_id}", response_model=ResearchSessionStatusResponse)
+async def get_research_status(session_id: str) -> ResearchSessionStatusResponse:
+    """GET /api/v1/research/{session_id} — current status and pending HITL snapshot."""
+    try:
+        status_data = session_runner.get_status(session_id)
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ResearchSessionStatusResponse(**status_data)
+
+
+@router.post("/{session_id}/resume", response_model=ResearchSessionStatusResponse)
+async def resume_research(
+    session_id: str,
+    request: ResearchResumeRequest,
+) -> ResearchSessionStatusResponse:
     """
     POST /api/v1/research/{session_id}/resume
-    Send HITL decision (approve plan, select sources, or provide report feedback).
+    Idempotent HITL resume supporting both nested `payload` and flat spec 02 fields.
     """
-    if session_id not in _active_sessions:
-        raise HTTPException(status_code=404, detail="Session not found.")
+    merged_payload: dict[str, Any] = dict(request.payload)
+    if request.plan is not None:
+        merged_payload["plan"] = request.plan
+    if request.approved_source_ids is not None:
+        merged_payload["approved_source_ids"] = request.approved_source_ids
+    if request.feedback is not None:
+        merged_payload["feedback"] = request.feedback
+    if request.sections is not None:
+        merged_payload["sections"] = request.sections
 
-    logger.info(f"▶️ Resuming session {session_id} with action: {request.action}")
+    try:
+        status_data = await session_runner.resume_session(
+            session_id=session_id,
+            action=request.action,
+            payload=merged_payload,
+        )
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SessionConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    # The actual resume logic is handled via LangGraph's Command(resume=...)
-    # This endpoint receives the user's decision and forwards it
-    _active_sessions[session_id]["hitl_response"] = {
-        "action": request.action,
-        **request.payload,
-    }
+    return ResearchSessionStatusResponse(**status_data)
 
-    return {"status": "resumed"}
+
+@router.post("/{session_id}/cancel", response_model=ResearchSessionStatusResponse)
+async def cancel_research(session_id: str) -> ResearchSessionStatusResponse:
+    """POST /api/v1/research/{session_id}/cancel — cancel an active or paused session."""
+    try:
+        status_data = await session_runner.cancel_session(session_id)
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ResearchSessionStatusResponse(**status_data)
+
+
+@router.get("/{session_id}/report", response_model=ResearchReportResponse)
+async def get_research_report(session_id: str) -> ResearchReportResponse:
+    """GET /api/v1/research/{session_id}/report — return synthesized Markdown report & citations."""
+    try:
+        report_data = session_runner.get_report_data(session_id)
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if report_data is None:
+        raise HTTPException(status_code=404, detail="Report is not ready yet for this session.")
+
+    return ResearchReportResponse(**report_data)
 
 
 @router.get("/{session_id}/graph", response_model=GraphDataResponse)
-async def get_knowledge_graph(session_id: str):
+async def get_knowledge_graph(session_id: str) -> GraphDataResponse:
     """
     GET /api/v1/research/{session_id}/graph
-    Retrieve Neo4j knowledge graph data for visualization.
+    Retrieve Neo4j knowledge graph subgraph for this session (UC-09, W5-5).
+    Returns `{enabled: false}` when ENABLE_NEO4J=false, or 503 if Neo4j is unreachable.
     """
-    graph_data = await neo4j_service.get_session_graph(session_id)
+    if not settings.enable_neo4j or not neo4j_service.enabled:
+        return GraphDataResponse(enabled=False, nodes=[], links=[])
+
+    try:
+        graph_data = await neo4j_service.get_session_graph(session_id)
+    except Exception as exc:
+        logger.error("Neo4j query failed for session %s: %s", session_id, exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Neo4j knowledge graph service is currently unavailable.",
+        ) from exc
+
     return GraphDataResponse(**graph_data)

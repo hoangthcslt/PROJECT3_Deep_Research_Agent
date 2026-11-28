@@ -1,0 +1,26 @@
+@startuml
+!include common.iuml
+|Hệ thống|
+start
+:Lưu checkpoint và gọi interrupt(PLAN_APPROVAL);
+:Đẩy kế hoạch lên giao diện (WAITING_APPROVAL);
+|Người dùng|
+:Xem danh sách câu hỏi phụ;
+if (Quyết định?) then (hủy)
+  |Hệ thống|
+  :status = CANCELLED;
+  stop
+else (phê duyệt)
+  repeat
+    |Người dùng|
+    :Thêm / xóa / sửa câu hỏi phụ;
+    :Bấm Phê duyệt;
+    |Hệ thống|
+  backward:Báo lỗi (cần 3-5 truy vấn hợp lệ);
+  repeat while (Kế hoạch không hợp lệ?) is (có) not (không)
+  :Lưu kế hoạch đã duyệt;
+  :Resume đồ thị từ checkpoint;
+  :Chuyển sang node Searcher (UC-05);
+  stop
+endif
+@enduml

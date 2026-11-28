@@ -1,0 +1,28 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "ExportMenu"
+control API as "FastAPI"
+database PG as "PostgreSQL"
+control CONV as "Markdown-to-PDF\nConverter"
+control BIB as "BibTeX Builder"
+U -> UI : Chọn "Xuất PDF" hoặc "Xuất BibTeX"
+UI -> API : GET /research/{id}/export?format=pdf|bib
+API -> PG : SELECT final_reports
+alt Không có báo cáo
+  API --> UI : 404
+  UI --> U : Thông báo lỗi
+else Có báo cáo
+  alt format = pdf
+    API -> CONV : Markdown sang HTML sang PDF
+    CONV --> API : Tệp PDF
+  else format = bib
+    API -> BIB : Dựng entry từ citations_json
+    note right of BIB : Có DOI: @article / @inproceedings\nThiếu metadata: @misc + url
+    BIB --> API : references.bib
+  end
+  API --> UI : Tệp đính kèm (attachment)
+  UI --> U : Tải xuống thành công
+end
+@enduml

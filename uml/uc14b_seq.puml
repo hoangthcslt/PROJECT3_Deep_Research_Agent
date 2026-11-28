@@ -1,0 +1,27 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "ReportReviewPanel"
+control API as "FastAPI"
+control LG as "LangGraph Engine"
+control SY as "Synthesizer Node"
+participant LLM as "Gemini"
+U -> UI : Nhập phản hồi (chung hoặc theo phần), bấm "Viết lại"
+UI -> API : POST /research/{id}/resume {action: rewrite, feedback, sections}
+alt Hết lượt viết lại hoặc chạm trần token
+  API --> UI : 409 (không cho viết lại thêm)
+  UI --> U : Thông báo, chỉ còn Phê duyệt hoặc Hủy
+else Còn lượt
+  API -> LG : Command(resume = rewrite)
+  LG -> LG : rewrite_count + 1
+  LG -> SY : rewrite(feedback, sections)
+  SY -> LLM : Viết lại phần được chọn (ngữ cảnh Qdrant hiện có)
+  LLM --> SY : nội dung mới
+  SY -> SY : Citation Guardrail kiểm tra bản mới
+  LG -> LG : interrupt(REPORT_REVIEW) lần nữa
+  LG --> API : WAITING_REPORT_APPROVAL (bản mới)
+  API --> UI : Bản nháp mới
+  UI --> U : Hiển thị bản đã chỉnh sửa
+end
+@enduml

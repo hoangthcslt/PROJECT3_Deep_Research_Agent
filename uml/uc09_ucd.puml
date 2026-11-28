@@ -1,0 +1,11 @@
+@startuml
+!include common.iuml
+left to right direction
+actor "Người dùng" as U
+rectangle "Hệ thống Mowsis" {
+  usecase "UC-08\nXem & xuất bản\nbáo cáo" as UC08
+  usecase "UC-09\nTương tác & khám phá\nđồ thị tri thức Neo4j" as UC09
+}
+U --> UC09
+UC09 ..> UC08 : <<extend>>
+@enduml

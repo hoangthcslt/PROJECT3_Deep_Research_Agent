@@ -1,80 +1,137 @@
 """
-Embedding Service — Google Gemini text-embedding-004
-Generates vector embeddings for document chunks and queries.
+Embedding Service for Mowsis Deep Research Agent (W3-5).
+
+Generates vector embeddings using Google Gemini Embedding (768 dimensions):
+- Abstracted over `google-genai` SDK 1.0+
+- Enforces `output_dimensionality=settings.embedding_dim` (768)
+- Splits large inputs into batches (<= 100 items per request)
+- Retries transient errors with exponential backoff (tenacity)
+- Differentiates RETRIEVAL_DOCUMENT and RETRIEVAL_QUERY task types
 """
 
-import logging
-from typing import List
+from __future__ import annotations
 
-import google.generativeai as genai
+import asyncio
+import logging
+
+from google import genai
+from google.genai import types
+from google.genai.errors import APIError
+from tenacity import (
+    retry,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exponential,
+)
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+_MAX_BATCH_SIZE = 100
+
+
+def _is_transient_error(exc: BaseException) -> bool:
+    if isinstance(exc, APIError):
+        return exc.code in (429, 500, 503, 504)
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError)):
+        return True
+    return False
+
 
 class EmbeddingService:
-    """Generates embeddings using Google's text-embedding-004 model."""
+    """Generates 768-dimensional embeddings using Gemini embedding models."""
 
-    def __init__(self):
-        self._initialized = False
+    def __init__(
+        self,
+        client: genai.Client | None = None,
+        model: str | None = None,
+        dimension: int | None = None,
+    ) -> None:
+        self._client = client
+        self._model = model or settings.embedding_model
+        self._dimension = dimension or settings.embedding_dim
 
-    def _ensure_initialized(self):
-        if not self._initialized:
-            genai.configure(api_key=settings.google_api_key)
-            self._initialized = True
+    @property
+    def client(self) -> genai.Client:
+        if self._client is None:
+            self._client = genai.Client(
+                api_key=settings.google_api_key,
+                http_options=types.HttpOptions(api_version="v1beta"),
+            )
+        return self._client
 
-    async def embed_texts(self, texts: List[str]) -> List[List[float]]:
+    @retry(
+        retry=retry_if_exception(_is_transient_error),
+        stop=stop_after_attempt(4),
+        wait=wait_exponential(multiplier=1.5, min=2, max=16),
+        reraise=True,
+    )
+    def _call_embed_sync(
+        self,
+        contents: list[str] | str,
+        task_type: str,
+    ) -> types.EmbedContentResponse:
+        """Call embed_content with retry on transient failures."""
+        config = types.EmbedContentConfig(
+            task_type=task_type,
+            output_dimensionality=self._dimension,
+        )
+        return self.client.models.embed_content(
+            model=self._model,
+            contents=contents,
+            config=config,
+        )
+
+    async def embed_texts(
+        self,
+        texts: list[str],
+        task_type: str = "RETRIEVAL_DOCUMENT",
+    ) -> list[list[float]]:
         """
-        Generate embeddings for a batch of texts.
-        
-        Args:
-            texts: List of text strings to embed.
-        
-        Returns:
-            List of embedding vectors (each is a list of 768 floats).
+        Generate embeddings for a list of document chunks.
+        Splits into batches of up to 100 texts to respect API limits.
         """
-        self._ensure_initialized()
-
         if not texts:
             return []
 
-        try:
-            result = genai.embed_content(
-                model=settings.embedding_model,
-                content=texts,
-                task_type="retrieval_document",
+        all_vectors: list[list[float]] = []
+
+        for i in range(0, len(texts), _MAX_BATCH_SIZE):
+            batch = texts[i : i + _MAX_BATCH_SIZE]
+            resp = await asyncio.to_thread(self._call_embed_sync, batch, task_type)
+            if not resp.embeddings:
+                raise RuntimeError(f"Embedding API returned no embeddings for batch of size {len(batch)}")
+
+            for emb in resp.embeddings:
+                values = emb.values or []
+                if len(values) != self._dimension:
+                    raise ValueError(
+                        f"Expected embedding dimensionality {self._dimension}, got {len(values)}"
+                    )
+                all_vectors.append(values)
+
+        return all_vectors
+
+    async def embed_single(
+        self,
+        text: str,
+        task_type: str = "RETRIEVAL_QUERY",
+    ) -> list[float]:
+        """Generate embedding vector for a single search query string."""
+        if not text.strip():
+            raise ValueError("Cannot embed an empty query text")
+
+        resp = await asyncio.to_thread(self._call_embed_sync, text, task_type)
+        if not resp.embeddings or not resp.embeddings[0].values:
+            raise RuntimeError(f"Embedding API returned empty vector for query: {text[:50]!r}")
+
+        values = resp.embeddings[0].values
+        if len(values) != self._dimension:
+            raise ValueError(
+                f"Expected embedding dimensionality {self._dimension}, got {len(values)}"
             )
-            return result["embedding"]
-
-        except Exception as e:
-            logger.error(f"❌ Embedding batch failed: {e}")
-            # Return zero vectors as fallback
-            return [[0.0] * 768 for _ in texts]
-
-    async def embed_single(self, text: str) -> List[float]:
-        """
-        Generate embedding for a single query text.
-        
-        Args:
-            text: Text string to embed.
-        
-        Returns:
-            Embedding vector (list of 768 floats).
-        """
-        self._ensure_initialized()
-
-        try:
-            result = genai.embed_content(
-                model=settings.embedding_model,
-                content=text,
-                task_type="retrieval_query",
-            )
-            return result["embedding"]
-
-        except Exception as e:
-            logger.error(f"❌ Embedding single failed: {e}")
-            return [0.0] * 768
+        return values
 
 
 # Singleton instance

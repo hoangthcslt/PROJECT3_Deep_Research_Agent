@@ -1,0 +1,30 @@
+@startuml
+!include common.iuml
+|Người dùng|
+start
+:Mở trang báo cáo;
+|Hệ thống|
+:Truy vấn báo cáo từ PostgreSQL;
+if (Có báo cáo?) then (không)
+  :Trả 404;
+  |Người dùng|
+  :Thấy thông báo chưa sẵn sàng;
+  stop
+else (có)
+  :Render Markdown và thẻ trích dẫn;
+endif
+|Người dùng|
+:Đọc báo cáo;
+fork
+  :Di chuột lên [^REF_X];
+  |Hệ thống|
+  :Hiển thị popover thông tin nguồn;
+  |Người dùng|
+fork again
+  :Bấm Tải .md;
+  |Hệ thống|
+  :Trả tệp Markdown;
+  |Người dùng|
+end fork
+stop
+@enduml

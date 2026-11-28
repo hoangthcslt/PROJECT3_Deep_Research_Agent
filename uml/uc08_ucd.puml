@@ -1,0 +1,13 @@
+@startuml
+!include common.iuml
+left to right direction
+actor "Người dùng" as U
+rectangle "Hệ thống Mowsis" {
+  usecase "UC-08\nXem, tương tác trích dẫn\n& xuất bản báo cáo (.md)" as UC08
+  usecase "UC-09\nKhám phá đồ thị\ntri thức" as UC09
+  usecase "UC-11\nXuất PDF & BibTeX" as UC11
+}
+U --> UC08
+UC09 ..> UC08 : <<extend>>
+UC11 ..> UC08 : <<extend>>
+@enduml

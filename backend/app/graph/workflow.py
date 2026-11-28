@@ -1,86 +1,145 @@
 """
-LangGraph workflow builder — assembles the 7-node research pipeline
-with conditional edges, HITL interrupts, and checkpointing.
+LangGraph Workflow Builder — Mowsis Deep Research Agent.
+Assembles the complete 10-node pipeline (7 processing nodes + 3 HITL interrupt nodes)
+with conditional edges, loop circuit breakers, and checkpointing.
 
-Maps from brainstorm: agent_flow_state_machine.md (Sections 1 & 5).
+Spec compliance:
+- docs/spec/00_overview.md (Đồ thị LangGraph)
+- docs/spec/02_data_and_api.md (Checkpointer)
+- docs/plan.md (W4-1, W4-2, W4-3)
 """
 
-from langgraph.graph import StateGraph, START, END
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, StateGraph
 
+from app.graph.edges import (
+    route_after_plan_approval,
+    route_after_report_review,
+    route_after_source_curation,
+    should_continue,
+)
+from app.graph.nodes import (
+    extractor_node,
+    kg_builder_node,
+    plan_approval_node,
+    planner_node,
+    reader_node,
+    reflector_node,
+    report_review_node,
+    searcher_node,
+    source_curation_node,
+    synthesizer_node,
+)
 from app.graph.state import DeepResearchState
-from app.graph.edges import should_continue
-from app.graph.nodes.planner import planner_node
-from app.graph.nodes.searcher import searcher_node
-from app.graph.nodes.reader import reader_node
-from app.graph.nodes.extractor import extractor_node
-from app.graph.nodes.kg_builder import kg_builder_node
-from app.graph.nodes.reflector import reflector_node
-from app.graph.nodes.synthesizer import synthesizer_node
+
+logger = logging.getLogger(__name__)
 
 
-def build_research_graph():
+def build_research_graph(checkpointer: BaseCheckpointSaver | None = None) -> Any:
     """
     Build and compile the Deep Research Agent LangGraph workflow.
 
-    Flow:
-        START → planner → (HITL: plan approval) → searcher → reader →
-        extractor → kg_builder → reflector → (should_continue?) →
-            ├─ searcher (loop back if gaps remain)
-            └─ synthesizer → (HITL: report review) → END
-    
+    Pipeline topology:
+        START -> planner -> plan_approval (HITL 1)
+              -> searcher -> source_curation (HITL 2)
+              -> reader -> extractor -> kg_builder (pluggable)
+              -> reflector --[coverage < 0.75 & loop < 3]--> searcher
+                           --[coverage >= 0.75 | loop >= 3]--> synthesizer
+              -> report_review (HITL 3)
+                   --[rewrite & count < 2]--> synthesizer
+                   --[approved / cancelled]--> END
+
+    Args:
+        checkpointer: Checkpoint persistence mechanism (MemorySaver or PostgresSaver).
+                     Defaults to MemorySaver for in-memory execution and testing.
+
     Returns:
-        Compiled LangGraph with MemorySaver checkpointer for HITL interrupts.
+        Compiled LangGraph instance.
     """
     workflow = StateGraph(DeepResearchState)
 
-    # ── Register Nodes ──
+    # ── 1. Register Processing & HITL Nodes ──
     workflow.add_node("planner", planner_node)
+    workflow.add_node("plan_approval", plan_approval_node)
     workflow.add_node("searcher", searcher_node)
+    workflow.add_node("source_curation", source_curation_node)
     workflow.add_node("reader", reader_node)
     workflow.add_node("extractor", extractor_node)
     workflow.add_node("kg_builder", kg_builder_node)
     workflow.add_node("reflector", reflector_node)
     workflow.add_node("synthesizer", synthesizer_node)
+    workflow.add_node("report_review", report_review_node)
 
-    # ── Define Edges ──
-    # Entry point
+    # ── 2. Define Execution Graph Edges ──
     workflow.add_edge(START, "planner")
+    workflow.add_edge("planner", "plan_approval")
 
-    # Planner → Searcher (HITL interrupt happens inside planner_node)
-    workflow.add_edge("planner", "searcher")
+    # HITL 1 branching: proceed to searcher or exit if cancelled
+    workflow.add_conditional_edges(
+        "plan_approval",
+        route_after_plan_approval,
+        {
+            "searcher": "searcher",
+            END: END,
+        },
+    )
 
-    # Sequential execution pipeline
-    workflow.add_edge("searcher", "reader")
+    workflow.add_edge("searcher", "source_curation")
+
+    # HITL 2 branching: proceed to reader or exit if cancelled
+    workflow.add_conditional_edges(
+        "source_curation",
+        route_after_source_curation,
+        {
+            "reader": "reader",
+            END: END,
+        },
+    )
+
+    # Sequential reading, extraction, graph building, and reflection
     workflow.add_edge("reader", "extractor")
     workflow.add_edge("extractor", "kg_builder")
     workflow.add_edge("kg_builder", "reflector")
 
-    # Conditional loop: Reflector decides continue or synthesize
+    # Reflection loop: continue searching or proceed to report synthesis
     workflow.add_conditional_edges(
         "reflector",
         should_continue,
         {
-            "searcher": "searcher",       # Loop back if gaps exist
-            "synthesizer": "synthesizer",  # Proceed if complete or max loops
+            "searcher": "searcher",
+            "synthesizer": "synthesizer",
+            END: END,
         },
     )
 
-    # Synthesizer → END (HITL interrupt happens inside synthesizer_node)
-    workflow.add_edge("synthesizer", END)
+    workflow.add_edge("synthesizer", "report_review")
 
-    # ── Compile with Checkpointer ──
-    # MemorySaver for development; swap to PostgresSaver for production
-    checkpointer = MemorySaver()
-
-    graph = workflow.compile(
-        checkpointer=checkpointer,
-        interrupt_before=[],   # We use interrupt() inside nodes instead
-        interrupt_after=[],
+    # HITL 3 branching: loop back to rewrite or finalize
+    workflow.add_conditional_edges(
+        "report_review",
+        route_after_report_review,
+        {
+            "synthesizer": "synthesizer",
+            END: END,
+        },
     )
 
-    return graph
+    # ── 3. Compile with Checkpointer ──
+    active_checkpointer = checkpointer if checkpointer is not None else MemorySaver()
+
+    compiled_graph = workflow.compile(
+        checkpointer=active_checkpointer,
+    )
+
+    logger.info("LangGraph research workflow compiled successfully with 10 nodes")
+    return compiled_graph
 
 
-# Singleton graph instance
+# Singleton instance for general application use
 research_graph = build_research_graph()

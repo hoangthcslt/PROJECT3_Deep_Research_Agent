@@ -1,0 +1,29 @@
+# Pre-commit hooks (W3-8). Install once: `pip install pre-commit && pre-commit install`
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+        files: ^backend/
+      - id: trailing-whitespace
+        files: ^backend/
+      - id: detect-private-key
+      - id: check-merge-conflict
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--config=backend/pyproject.toml]
+        files: ^backend/
+
+  - repo: local
+    hooks:
+      - id: forbid-env-files
+        name: forbid committing .env files (secrets belong in local .env only)
+        entry: ".env files must not be committed; use .env.example"
+        language: fail
+        files: '(^|/)\.env(\.[^/]*)?$'
+        exclude: '\.env\.example$'

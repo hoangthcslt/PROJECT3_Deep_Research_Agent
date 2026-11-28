@@ -1,0 +1,22 @@
+!theme plain
+skinparam dpi 170
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundCorner 8
+skinparam maxMessageSize 115
+skinparam SequenceMessageAlign left
+skinparam ParticipantPadding 10
+skinparam BoxPadding 8
+skinparam NoteBackgroundColor #FFF8E1
+skinparam NoteBorderColor #B38600
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #444444
+skinparam SwimlaneBorderColor #888888
+skinparam UsecaseBackgroundColor #FDF1F2
+skinparam UsecaseBorderColor #BE1F33
+skinparam ClassBackgroundColor #FFFFFF
+skinparam ClassBorderColor #444444
+skinparam ActivityStartColor #333333
+skinparam ActivityEndColor #333333
+skinparam ActivityBarColor #333333

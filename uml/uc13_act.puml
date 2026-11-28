@@ -1,0 +1,30 @@
+@startuml
+!include common.iuml
+|Người dùng|
+start
+:Bấm Không thích trên một nguồn;
+:Nhập lý do (tùy chọn);
+|Hệ thống|
+:Đọc metadata nguồn (domain, loại, tier);
+if (Lý do là văn bản tự do?) then (có)
+  |Gemini|
+  :Chuẩn hóa thành quy tắc;
+  |Hệ thống|
+endif
+if (Quy tắc quá rộng?) then (có)
+  |Người dùng|
+  :Xác nhận hoặc thu hẹp quy tắc;
+  |Hệ thống|
+endif
+:Cập nhật user_preferences;
+|Người dùng|
+:Thấy thông báo Đã ghi nhớ (có Hoàn tác);
+|Hệ thống|
+:Phiên sau: Searcher đọc user_preferences;
+:Trừ điểm mềm cho nguồn khớp quy tắc;
+if (Số nguồn còn lại quá ít?) then (có)
+  :Nới lỏng penalty để tránh cạn nguồn;
+endif
+:Trả danh sách xếp hạng kèm ghi chú;
+stop
+@enduml

@@ -1,0 +1,46 @@
+@startuml
+!include common.iuml
+autonumber
+control LG as "LangGraph Engine"
+control SY as "Synthesizer Node"
+control CG as "Citation Guardrail"
+database QD as "Qdrant"
+database PG as "PostgreSQL"
+participant LLM as "Gemini 2.5 Flash"
+participant WEB as "Nguồn trích dẫn\n(DOI / URL)"
+LG -> SY : run(state)
+opt Chế độ chỉnh sửa (có phản hồi từ UC-14)
+  SY -> PG : Đọc báo cáo hiện tại và report_feedback
+  note right of SY : Chỉ viết lại các phần bị yêu cầu
+end
+loop Với mỗi phần cần viết (5 phần, hoặc chỉ phần bị yêu cầu)
+  SY -> QD : similarity search (ngữ cảnh liên quan)
+  QD --> SY : top-k chunks + source_id
+  SY -> LLM : Viết phần (bắt buộc gắn [^REF_X])
+  LLM --> SY : nội dung phần
+end
+SY -> CG : verify(report, context)
+loop Cho đến khi đạt hoặc hết số lần viết lại
+  CG -> CG : Tách luận điểm, kiểm tra mỗi luận điểm có [^REF_X]
+  CG -> WEB : Kiểm tra từng URL trích dẫn
+  WEB --> CG : HTTP status
+  alt Mọi luận điểm có căn cứ và 100% link HTTP 200
+    CG --> SY : passed
+  else Có luận điểm thiếu căn cứ hoặc link chết
+    CG --> SY : violations
+    SY -> LLM : Viết lại phần vi phạm hoặc loại bỏ luận điểm
+    LLM --> SY : phần đã sửa
+    SY -> CG : verify lại
+  end
+end
+alt HITL 3 bật (mặc định)
+  SY -> PG : Lưu checkpoint (bản nháp đã qua guardrail)
+  SY --> LG : done (bản nháp)
+  LG -> LG : interrupt(REPORT_REVIEW) (UC-14)
+  LG -> LG : emit WAITING_REPORT_APPROVAL
+else HITL 3 tắt
+  SY -> PG : INSERT final_reports (markdown, citations_json, scores), status = COMPLETED
+  SY --> LG : done
+  LG -> LG : emit RESEARCH_COMPLETED
+end
+@enduml

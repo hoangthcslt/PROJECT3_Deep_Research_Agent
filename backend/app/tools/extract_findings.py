@@ -1,74 +1,118 @@
 """
-Tool: extract_key_findings — LLM Structured Output Extraction
-Uses Gemini with structured output to extract findings, entities, and citations
-from document context.
+Tool: extract_key_findings — Structured finding extraction via LLMService (W3-7).
 
-Maps from brainstorm: tool_api_data_contracts.md (Tool 5).
+Extracts key findings, entities, and citations from document chunks:
+- Uses versioned prompts in `app/prompts/extract_findings_v1.py`
+- Anti-prompt injection delimiters (Rule 5)
+- Verifies that `finding.evidence` actually exists in document text (Rule 1 & DoD)
+- Deterministically maps findings to verified `source_ids`
+- Routes through `llm_service` with `SessionBudget` tracking
 """
 
+from __future__ import annotations
+
 import logging
+import re
 
-from langchain_google_genai import ChatGoogleGenerativeAI
-
-from app.config import settings
-from app.models.schemas import ExtractedKnowledge
+from app.models.budget import SessionBudget
+from app.models.schemas import ExtractedFinding, ExtractedKnowledge
+from app.prompts.extract_findings_v1 import (
+    EXTRACT_FINDINGS_SYSTEM_PROMPT_V1,
+    EXTRACT_FINDINGS_USER_PROMPT_V1,
+)
+from app.services.llm_service import llm_service
 
 logger = logging.getLogger(__name__)
 
-EXTRACTION_PROMPT_TEMPLATE = """
-Bạn là chuyên gia trích xuất thông tin nghiên cứu.
-Câu hỏi nghiên cứu: {research_question}
+_MAX_DOCUMENT_CHARS = 15_000
 
-Nội dung tài liệu:
-\"\"\"{document_text}\"\"\"
 
-Hãy trích xuất:
-1. **findings**: Các phát hiện/luận điểm quan trọng (mỗi finding có claim, evidence, confidence_score 0.0-1.0)
-2. **entities**: Các thực thể liên quan (tên, loại: Technology/Methodology/Metric/Author, mô tả ngắn)
-3. **citations**: Các nguồn/tác giả được bài viết trích dẫn nội bộ
+def _normalize_text_for_matching(text: str) -> str:
+    """Normalize whitespace and lowercase for fuzzy verbatim substring checks."""
+    return re.sub(r"\s+", " ", text).strip().lower()
 
-Chỉ trích xuất thông tin có trong tài liệu. Không bịa thêm.
-"""
+
+def is_evidence_grounded_in_text(evidence: str, document_text: str) -> bool:
+    """
+    Check if the extracted evidence quote is physically present in the source document.
+    Enforces Rule 1: No Citation, No Claim.
+    """
+    clean_ev = _normalize_text_for_matching(evidence)
+    if not clean_ev or len(clean_ev) < 5:
+        return False
+    clean_doc = _normalize_text_for_matching(document_text)
+    return clean_ev in clean_doc
 
 
 async def extract_key_findings(
     document_text: str,
     research_question: str,
+    source_ids: list[str] | None = None,
+    budget: SessionBudget | None = None,
+    strict_grounding: bool = True,
 ) -> ExtractedKnowledge:
     """
-    Extract structured knowledge from document text using LLM.
-    
+    Extract structured knowledge from document text using Gemini structured output.
+
     Args:
-        document_text: The document content (will be truncated to 15000 chars).
-        research_question: The research question for context.
-    
+        document_text: Document content chunk (truncated to 15,000 chars).
+        research_question: Contextual research question.
+        source_ids: Known reference IDs for this document (e.g. ['REF_1']).
+        budget: Optional SessionBudget for token auditing.
+        strict_grounding: If True, filters out findings whose evidence is not found in document.
+
     Returns:
-        ExtractedKnowledge with findings, entities, and citations.
+        Validated ExtractedKnowledge.
     """
-    # Truncate to prevent context overflow
-    truncated_text = document_text[:15_000]
+    truncated_text = document_text[:_MAX_DOCUMENT_CHARS]
+    if not truncated_text.strip():
+        return ExtractedKnowledge(findings=[], entities=[], citations=[])
+
+    user_prompt = EXTRACT_FINDINGS_USER_PROMPT_V1.format(
+        research_question=research_question,
+        document_text=truncated_text,
+    )
 
     try:
-        llm = ChatGoogleGenerativeAI(
-            model=settings.gemini_model,
-            google_api_key=settings.google_api_key,
-            temperature=0,
+        result = await llm_service.generate_structured(
+            prompt=user_prompt,
+            response_schema=ExtractedKnowledge,
+            system_instruction=EXTRACT_FINDINGS_SYSTEM_PROMPT_V1,
+            temperature=0.0,
+            budget=budget,
         )
-        structured_llm = llm.with_structured_output(ExtractedKnowledge)
+        raw_knowledge: ExtractedKnowledge = result.data
 
-        prompt = EXTRACTION_PROMPT_TEMPLATE.format(
-            research_question=research_question,
-            document_text=truncated_text,
-        )
+        assigned_source_ids = source_ids or ["REF_UNKNOWN"]
+        validated_findings: list[ExtractedFinding] = []
 
-        result = await structured_llm.ainvoke(prompt)
+        for finding in raw_knowledge.findings:
+            # Deterministically bind to verified source origin
+            finding.source_ids = assigned_source_ids
+
+            # Grounding check: verify evidence string is inside source document
+            if strict_grounding and not is_evidence_grounded_in_text(finding.evidence, truncated_text):
+                logger.warning(
+                    "Rule 1 violation discarded: evidence not found in document: %r",
+                    finding.evidence[:80],
+                )
+                continue
+
+            validated_findings.append(finding)
 
         logger.info(
-            f"🔬 extract_key_findings → "
-            f"{len(result.findings)} findings, {len(result.entities)} entities"
+            "extract_key_findings -> %d verified findings (%d raw), %d entities",
+            len(validated_findings),
+            len(raw_knowledge.findings),
+            len(raw_knowledge.entities),
         )
-        return result
 
-    except Exception as e:
-        logger.error(f"❌ Extraction failed: {e}")
+        return ExtractedKnowledge(
+            findings=validated_findings,
+            entities=raw_knowledge.entities,
+            citations=raw_knowledge.citations,
+        )
+
+    except Exception as exc:
+        logger.error("Finding extraction failed: %s", exc)
         return ExtractedKnowledge(findings=[], entities=[], citations=[])

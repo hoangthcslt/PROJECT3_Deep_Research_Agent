@@ -1,0 +1,27 @@
+@startuml
+!include common.iuml
+|Người dùng|
+start
+:Bấm Đăng nhập với Google;
+|Google|
+:Hiển thị màn hình chọn tài khoản và đồng ý;
+|Người dùng|
+if (Đồng ý?) then (không)
+  :Tiếp tục ở chế độ khách;
+  stop
+else (có)
+endif
+|Hệ thống|
+:Đổi authorization code lấy ID token;
+:Xác thực ID token;
+:Tạo hoặc cập nhật tài khoản (users);
+:Nạp user_preferences;
+|Người dùng|
+:Mở trang Sở thích của tôi;
+if (Chỉnh sửa quy tắc?) then (có)
+  :Thêm / sửa / xóa quy tắc;
+  |Hệ thống|
+  :Cập nhật user_preferences;
+endif
+stop
+@enduml

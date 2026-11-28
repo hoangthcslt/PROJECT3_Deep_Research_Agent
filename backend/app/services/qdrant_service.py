@@ -1,12 +1,19 @@
 """
-Qdrant Vector Database Service
-Handles document ingestion (chunk → embed → store) and semantic search.
+Qdrant Vector Database Service for Mowsis Deep Research Agent (W3-5).
 
-Maps from brainstorm: tool_api_data_contracts.md (Qdrant Schema).
+Handles document ingestion (chunk -> embed -> store) and semantic search:
+- Cosine distance, 768 dimensions (Gemini embedding)
+- Creates payload index on `session_id` and `source_id`
+- Payload structure (spec 02): `session_id, source_id, source_type, chunk_id, text, title, url`
+- Always filters queries strictly by `session_id`
+- Uses modern `query_points` API (compatible with qdrant-client >= 1.12)
 """
 
+from __future__ import annotations
+
 import logging
-from typing import Any, Dict, List, Optional
+import uuid
+from typing import Any
 
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import (
@@ -26,18 +33,22 @@ logger = logging.getLogger(__name__)
 
 
 class QdrantService:
-    """Manages Qdrant vector database operations for document storage and retrieval."""
+    """Manages vector storage and similarity search in Qdrant with session isolation."""
 
-    def __init__(self):
-        self.client: Optional[AsyncQdrantClient] = None
+    def __init__(self, client: AsyncQdrantClient | None = None) -> None:
+        self._client: AsyncQdrantClient | None = client
         self.collection_name = settings.qdrant_collection
-        self.vector_size = 768  # text-embedding-004 dimensions
+        self.vector_size = settings.embedding_dim  # 768
 
-    async def initialize(self):
-        """Initialize Qdrant client and ensure collection exists."""
-        self.client = AsyncQdrantClient(url=settings.qdrant_url)
+    @property
+    def client(self) -> AsyncQdrantClient:
+        """Provide or lazily initialize the AsyncQdrantClient."""
+        if self._client is None:
+            self._client = AsyncQdrantClient(url=settings.qdrant_url)
+        return self._client
 
-        # Create collection if not exists
+    async def initialize(self) -> None:
+        """Initialize collection with 768 dims, Cosine distance, and payload indexes."""
         collections = await self.client.get_collections()
         existing_names = [c.name for c in collections.collections]
 
@@ -60,88 +71,89 @@ class QdrantService:
                 field_name="source_id",
                 field_schema=PayloadSchemaType.KEYWORD,
             )
-            logger.info(f"✅ Created Qdrant collection: {self.collection_name}")
+            logger.info("Created Qdrant collection: %s (dim=%d)", self.collection_name, self.vector_size)
         else:
-            logger.info(f"✅ Qdrant collection exists: {self.collection_name}")
+            logger.info("Qdrant collection exists: %s", self.collection_name)
+
+    async def close(self) -> None:
+        """Close client connection pool."""
+        if self._client is not None:
+            await self._client.close()
+            self._client = None
 
     async def ingest_document(
         self,
         session_id: str,
         source_id: str,
         content: str,
-        metadata: Dict[str, Any],
+        source_type: str = "webpage",
+        title: str = "",
+        url: str | None = None,
+        metadata: dict[str, Any] | None = None,
         chunk_size: int = 1000,
         chunk_overlap: int = 200,
-    ):
+    ) -> int:
         """
-        Chunk a document, generate embeddings, and store in Qdrant.
-        
-        Args:
-            session_id: Research session identifier.
-            source_id: Source reference ID (e.g., "REF_1").
-            content: Full document text.
-            metadata: Additional metadata to store with each chunk.
-            chunk_size: Target chunk size in characters.
-            chunk_overlap: Overlap between consecutive chunks.
+        Chunk document text, compute 768-dim embeddings, and upsert points into Qdrant.
+        Stores payload according to spec 02:
+            session_id, source_id, source_type, chunk_id, text, title, url
+        Returns count of ingested chunks.
         """
-        # ── Simple chunking (upgrade to semantic chunking later) ──
         chunks = self._chunk_text(content, chunk_size, chunk_overlap)
-
         if not chunks:
-            logger.warning(f"⚠️ No chunks generated for {source_id}")
-            return
+            logger.warning("No chunks generated for source: %s", source_id)
+            return 0
 
-        # ── Generate embeddings ──
-        embeddings = await embedding_service.embed_texts(chunks)
+        embeddings = await embedding_service.embed_texts(chunks, task_type="RETRIEVAL_DOCUMENT")
 
-        # ── Store in Qdrant ──
-        points = []
-        import uuid
+        points: list[PointStruct] = []
+        extra_meta = metadata or {}
 
-        for i, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
+        for i, (chunk, embedding) in enumerate(zip(chunks, embeddings, strict=True)):
             point_id = str(uuid.uuid4())
-            points.append(PointStruct(
-                id=point_id,
-                vector=embedding,
-                payload={
-                    "session_id": session_id,
-                    "source_id": source_id,
-                    "chunk_index": i,
-                    "content": chunk,
-                    **metadata,
-                },
-            ))
+            chunk_id = f"{source_id}_chunk_{i}"
+            payload: dict[str, Any] = {
+                "session_id": session_id,
+                "source_id": source_id,
+                "source_type": source_type,
+                "chunk_id": chunk_id,
+                "chunk_index": i,
+                "text": chunk,
+                "content": chunk,  # alias for backwards compatibility
+                "title": title,
+                "url": url or "",
+                **extra_meta,
+            }
+            points.append(
+                PointStruct(
+                    id=point_id,
+                    vector=embedding,
+                    payload=payload,
+                )
+            )
 
         await self.client.upsert(
             collection_name=self.collection_name,
             points=points,
         )
-
-        logger.info(f"📦 Ingested {len(points)} chunks for {source_id}")
+        logger.info("Ingested %d chunk(s) for %s in session %s", len(points), source_id, session_id)
+        return len(points)
 
     async def search(
         self,
         session_id: str,
         query_text: str,
         top_k: int = 5,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
-        Semantic search within a session's documents.
-        
-        Args:
-            session_id: Filter to this session only.
-            query_text: Query to search for.
-            top_k: Number of results to return.
-        
-        Returns:
-            List of matching chunks with metadata.
+        Semantic similarity search strictly filtered by session_id.
+        Uses modern `query_points` API.
         """
-        # Generate query embedding
-        query_embedding = await embedding_service.embed_single(query_text)
+        query_vector = await embedding_service.embed_single(query_text, task_type="RETRIEVAL_QUERY")
 
-        results = await self.client.search(
+        response = await self.client.query_points(
             collection_name=self.collection_name,
-            query_vector=query_embedding,
+            query=query_vector,
             query_filter=Filter(
                 must=[
                     FieldCondition(
@@ -151,33 +163,44 @@ class QdrantService:
                 ]
             ),
             limit=top_k,
+            with_payload=True,
         )
 
-        return [
-            {
-                "content": hit.payload.get("content", ""),
-                "source_id": hit.payload.get("source_id", ""),
-                "score": hit.score,
-                **{k: v for k, v in hit.payload.items() if k not in ("content",)},
-            }
-            for hit in results
-        ]
+        results: list[dict[str, Any]] = []
+        for point in response.points:
+            payload = point.payload or {}
+            results.append({
+                "id": str(point.id),
+                "score": point.score,
+                "source_id": payload.get("source_id", ""),
+                "source_type": payload.get("source_type", ""),
+                "chunk_id": payload.get("chunk_id", ""),
+                "title": payload.get("title", ""),
+                "url": payload.get("url", ""),
+                "text": payload.get("text", payload.get("content", "")),
+                "content": payload.get("content", payload.get("text", "")),
+                **{k: v for k, v in payload.items() if k not in ("text", "content")},
+            })
+
+        return results
 
     def _chunk_text(
         self, text: str, chunk_size: int, overlap: int
-    ) -> List[str]:
+    ) -> list[str]:
         """Simple character-based chunking with overlap."""
         if not text:
             return []
 
-        chunks = []
+        chunks: list[str] = []
         start = 0
-        while start < len(text):
+        text_len = len(text)
+        while start < text_len:
             end = start + chunk_size
             chunk = text[start:end]
-            if chunk.strip():
-                chunks.append(chunk.strip())
-            start += chunk_size - overlap
+            cleaned = chunk.strip()
+            if cleaned:
+                chunks.append(cleaned)
+            start += max(1, chunk_size - overlap)
 
         return chunks
 

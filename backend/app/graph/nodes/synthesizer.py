@@ -1,131 +1,120 @@
 """
 Node 7: Report Synthesizer
-Generates a structured research report from all extracted findings.
-Includes HITL interrupt for user review before finalization.
+Synthesizes a 5-section Markdown research survey strictly grounded in retrieved findings,
+using inline citations [^REF_X]. Passes draft through Citation Guardrail to prune hallucinated citations.
+Supports rewrite iterations based on HITL 3 feedback.
 
-Maps from brainstorm: agent_flow_state_machine.md (Node 7)
-           + system_prompt_api_schema.md (Synthesizer Prompt).
+Spec compliance:
+- docs/spec/00_overview.md (No Citation, No Claim; 5 sections)
+- docs/spec/01_use_cases.md (UC-07, UC-14)
+- docs/plan.md (W4-2, W4-5, W4-8)
+- Rule 2: LLM synthesis only; interrupt() is in report_review node.
 """
 
+from __future__ import annotations
+
 import logging
-from typing import Any, Dict
+from typing import Any
 
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langgraph.types import interrupt
-
-from app.config import settings
 from app.graph.state import DeepResearchState
+from app.guardrails.citation_guard import audit_report_citations
+from app.models.budget import SessionBudget
+from app.prompts.synthesizer_v1 import (
+    SYNTHESIZER_SYSTEM_PROMPT,
+    build_synthesizer_prompt,
+)
+from app.services.llm_service import LLMService
+from app.services.llm_service import llm_service as default_llm_service
 
 logger = logging.getLogger(__name__)
 
-SYNTHESIZER_SYSTEM_PROMPT = """[ROLE]
-Bạn là Tác giả Tổng hợp Báo cáo Khoa học (Lead Scientific Writer).
-Nhiệm vụ của bạn là viết một báo cáo chuyên sâu, mạch lạc dựa DUY NHẤT trên các thông tin đã được trích xuất.
 
-[CONSTRAINTS & GROUNDING]
-1. NGUYÊN TẮC BẤT DI BẤT DỊCH: Mọi khẳng định (claim) đều PHẢI có trích dẫn inline trỏ về mã nguồn, định dạng [^REF_X].
-2. Nếu hai tài liệu có kết luận trái ngược nhau, hãy trình bày cả hai góc nhìn dưới dạng thảo luận phản biện (Critique).
-3. Tuyệt đối không sử dụng tri thức ngoài context được cung cấp. Nếu thiếu thông tin, hãy viết: "Hiện chưa có đủ công trình công bố về khía cạnh này".
-
-[OUTPUT FORMAT]
-Báo cáo viết bằng Markdown chuẩn:
-# [Tiêu đề Báo cáo]
-## 1. Tóm tắt Điều hành (Executive Summary)
-## 2. Bối cảnh & Cơ sở Lý thuyết
-## 3. Phân tích Chuyên sâu & Ma trận So sánh
-## 4. Những hạn chế & Thảo luận mở (Limitations & Discussion)
-## 5. Danh mục Tài liệu Tham khảo (Bắt buộc ánh xạ đúng [^REF_X] -> URL/Tác giả)
-"""
-
-
-async def synthesizer_node(state: DeepResearchState) -> Dict[str, Any]:
+async def synthesizer_node(
+    state: DeepResearchState,
+    *,
+    llm: LLMService | None = None,
+    budget: SessionBudget | None = None,
+) -> dict[str, Any]:
     """
-    Synthesize a structured research report from all collected findings.
-    Triggers HITL interrupt for user review before finalization.
+    Synthesize complete research report and sanitize citations.
     """
-    logger.info("📝 Synthesizer: Generating research report...")
+    if state.get("status") in ("FAILED", "CANCELLED"):
+        return {}
 
-    research_question = state["research_question"]
-    findings = state.get("extracted_findings", [])
-    sources = state.get("sources_found", [])
-    reflection_summary = state.get("reflection_summary", "")
-    user_feedback = state.get("user_feedback")
+    logger.info("📝 Synthesizer: Generating structured research survey...")
 
-    # ── Build context for synthesis ──
-    findings_text = "\n".join([
-        f"### Finding (Sources: {', '.join(f.source_ids)}, Confidence: {f.confidence_score:.1f})\n"
-        f"**Claim:** {f.claim}\n**Evidence:** {f.evidence}\n"
-        for f in findings
-    ])
+    research_question = state.get("research_question", "")
+    findings = list(state.get("findings") or state.get("extracted_findings") or [])
+    sources = list(state.get("sources") or state.get("sources_found") or [])
+    user_feedback = state.get("review_feedback") or state.get("user_feedback")
+    rewrite_sections = state.get("rewrite_sections")
+    previous_draft = state.get("report_draft") or state.get("report")
 
-    sources_reference = "\n".join([
-        f"- {s.source_id}: {s.title} ({s.source_type})"
-        + (f" — {s.url}" if s.url else "")
-        + (f" — {', '.join(s.authors)}" if s.authors else "")
+    service = llm or default_llm_service
+
+    # Build sources catalog
+    sources_catalog_lines = [
+        f"- [^{s.source_id}]: {', '.join(s.authors) if s.authors else 'Unknown'}, \"{s.title}\" "
+        f"({s.year or 'n.d.'}), {s.doi or s.url or 'Uploaded PDF'}"
         for s in sources
-    ])
+    ]
+    sources_catalog = "\n".join(sources_catalog_lines)
 
-    feedback_instruction = ""
-    if user_feedback:
-        feedback_instruction = f"\n\n[USER FEEDBACK - PLEASE ADDRESS THIS]\n{user_feedback}\n"
+    # Build findings context
+    findings_blocks = []
+    for idx, f in enumerate(findings, start=1):
+        sources_str = ", ".join([f"[^{sid}]" for sid in f.source_ids])
+        findings_blocks.append(
+            f"Finding {idx} ({sources_str}):\n"
+            f"  Claim: {f.claim}\n"
+            f"  Evidence: {f.evidence}\n"
+        )
+    findings_context = "\n".join(findings_blocks)
 
-    user_prompt = f"""
-Câu hỏi nghiên cứu: {research_question}
-
-Đánh giá từ Reflector: {reflection_summary}
-
-CÁC PHÁT HIỆN ĐÃ TRÍCH XUẤT:
-{findings_text}
-
-DANH MỤC NGUỒN TÀI LIỆU (dùng [^REF_X] để trích dẫn):
-{sources_reference}
-{feedback_instruction}
-
-Hãy viết báo cáo nghiên cứu hoàn chỉnh theo đúng cấu trúc đã quy định.
-"""
-
-    # ── Generate report with LLM ──
-    llm = ChatGoogleGenerativeAI(
-        model=settings.gemini_model,
-        google_api_key=settings.google_api_key,
-        temperature=0.3,
-        max_output_tokens=4096,
+    user_prompt = build_synthesizer_prompt(
+        research_question=research_question,
+        findings_context=findings_context,
+        sources_catalog=sources_catalog,
+        user_feedback=user_feedback,
+        rewrite_sections=rewrite_sections,
+        previous_draft=previous_draft,
     )
 
-    response = await llm.ainvoke([
-        {"role": "system", "content": SYNTHESIZER_SYSTEM_PROMPT},
-        {"role": "user", "content": user_prompt},
-    ])
+    try:
+        llm_res = await service.generate_text(
+            prompt=user_prompt,
+            system_instruction=SYNTHESIZER_SYSTEM_PROMPT,
+            temperature=0.2,
+            budget=budget,
+        )
+        raw_report = llm_res.data
 
-    report_draft = response.content
+        # Audit and sanitize report citations (removes hallucinated tags)
+        audit_result = audit_report_citations(
+            report_markdown=raw_report,
+            sources=sources,
+            check_uncited=True,
+        )
 
-    logger.info(f"📝 Synthesizer: Generated report ({len(report_draft)} chars)")
+        sanitized_report = audit_result.sanitized_report
 
-    # ── HITL Interrupt: Ask user to review the report ──
-    user_action = interrupt({
-        "type": "REPORT_APPROVAL_REQUIRED",
-        "report_draft": report_draft,
-        "sources_count": len(sources),
-        "findings_count": len(findings),
-        "message": "Báo cáo nghiên cứu đã sẵn sàng. Bạn có muốn chỉnh sửa phần nào không?",
-    })
+        logger.info(
+            f"📝 Synthesizer: Generated report ({len(sanitized_report)} chars, "
+            f"{audit_result.valid_citations_count} valid citations, "
+            f"{len(audit_result.hallucinated_source_ids)} hallucinated citations pruned)"
+        )
 
-    # ── Process user response ──
-    if isinstance(user_action, dict) and user_action.get("action") == "feedback":
-        # User wants revisions → store feedback, report will be re-synthesized
         return {
-            "report_draft": report_draft,
-            "user_feedback": user_action.get("comment", ""),
-            "report_approved": False,
+            "report": sanitized_report,
+            "report_draft": sanitized_report,
+            "status": "WAITING_REPORT_APPROVAL",
+            "tokens_used": state.get("tokens_used", 0) + llm_res.total_tokens,
         }
 
-    # User approved → finalize
-    final_content = report_draft
-    if isinstance(user_action, dict):
-        final_content = user_action.get("final_content", report_draft)
-
-    return {
-        "report_draft": report_draft,
-        "final_report": final_content,
-        "report_approved": True,
-    }
+    except Exception as exc:
+        err_msg = f"Synthesizer failed: {str(exc)}"
+        logger.error(f"❌ {err_msg}")
+        return {
+            "status": "FAILED",
+            "errors": [err_msg],
+        }

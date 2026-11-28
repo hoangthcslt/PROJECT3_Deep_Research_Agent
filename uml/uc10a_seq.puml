@@ -1,0 +1,26 @@
+@startuml
+!include common.iuml
+autonumber
+actor U as "Người dùng"
+boundary UI as "Login / Settings"
+control API as "FastAPI (Auth)"
+participant GO as "Google OAuth2"
+database PG as "PostgreSQL"
+U -> UI : Bấm "Đăng nhập với Google"
+UI -> GO : Chuyển hướng (scope: openid, email, profile)
+GO --> U : Chọn tài khoản và đồng ý
+alt Người dùng từ chối
+  GO --> UI : error = access_denied
+  UI --> U : Thông báo, tiếp tục ở chế độ khách
+else Đồng ý
+  GO --> UI : redirect kèm authorization code
+  UI -> API : POST /auth/google (code)
+  API -> GO : Đổi code lấy ID token
+  GO --> API : id_token (email, name, picture)
+  API -> API : Xác thực chữ ký ID token
+  API -> PG : UPSERT users (email)
+  API -> PG : Lấy hoặc tạo user_preferences
+  API --> UI : Phiên đăng nhập + hồ sơ
+  UI --> U : Hiển thị avatar và lịch sử phiên
+end
+@enduml

@@ -1,0 +1,15 @@
+@startuml
+!include common.iuml
+autonumber
+boundary UI as "SourceCurationModal / ReportView"
+database PG as "PostgreSQL"
+control SR as "Searcher Node"
+SR -> PG : Đọc user_preferences
+PG --> SR : quy tắc đã học
+SR -> SR : score' = score - penalty (soft penalty)
+alt Số nguồn còn lại < ngưỡng tối thiểu
+  SR -> SR : Nới lỏng penalty để tránh cạn nguồn
+end
+SR --> UI : Danh sách xếp hạng + ghi chú "N nguồn bị hạ ưu tiên"
+@enduml
+@enduml

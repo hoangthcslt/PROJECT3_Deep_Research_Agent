@@ -1,47 +1,78 @@
 """
-Export API Routes — handles report export in multiple formats.
+Export API Routes — handles report export in Markdown (.md), PDF (.pdf), and BibTeX (.bib) (W5-4, UC-11).
 """
 
+from __future__ import annotations
+
+import asyncio
 import logging
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import PlainTextResponse
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import PlainTextResponse, Response
+
+from app.services.export_service import generate_bibtex, render_markdown_to_pdf_bytes
+from app.services.session_runner import SessionNotFoundError, session_runner
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# Reference to active sessions (shared with research routes)
-from app.api.routes.research import _active_sessions
-
 
 @router.get("/{session_id}/export")
-async def export_report(session_id: str, format: str = "md"):
+async def export_report(
+    session_id: str,
+    format: str = Query(default="md", pattern="^(md|pdf|bib)$"),
+) -> Response:
     """
-    GET /api/v1/research/{session_id}/export?format=md|pdf|docx
-    Export the final research report.
+    GET /api/v1/research/{session_id}/export?format=md|pdf|bib
+    Export the research report or BibTeX references.
     """
-    if session_id not in _active_sessions:
-        raise HTTPException(status_code=404, detail="Session not found.")
+    try:
+        report_data = session_runner.get_report_data(session_id)
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    session = _active_sessions[session_id]
-    report = session["state"].get("final_report") or session["state"].get("report_draft")
+    if report_data is None:
+        raise HTTPException(status_code=404, detail="No report available for this session.")
 
-    if not report:
-        raise HTTPException(status_code=400, detail="No report available for this session.")
+    markdown_content: str = report_data["markdown_content"]
+    citations: list[dict[str, object]] = report_data["citations"]
+    short_id = session_id[:8]
 
     if format == "md":
         return PlainTextResponse(
-            content=report,
-            media_type="text/markdown",
+            content=markdown_content,
+            media_type="text/markdown; charset=utf-8",
             headers={
-                "Content-Disposition": f"attachment; filename=research_report_{session_id[:8]}.md"
+                "Content-Disposition": f'attachment; filename="research_report_{short_id}.md"'
             },
         )
-    elif format == "pdf":
-        # TODO: Implement PDF export (html2pdf or weasyprint)
-        raise HTTPException(status_code=501, detail="PDF export not yet implemented.")
-    elif format == "docx":
-        # TODO: Implement DOCX export (python-docx)
-        raise HTTPException(status_code=501, detail="DOCX export not yet implemented.")
-    else:
-        raise HTTPException(status_code=400, detail=f"Unsupported format: {format}")
+
+    if format == "bib":
+        bib_content = generate_bibtex(citations)
+        return PlainTextResponse(
+            content=bib_content,
+            media_type="application/x-bibtex; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="references_{short_id}.bib"'
+            },
+        )
+
+    if format == "pdf":
+        try:
+            pdf_bytes = await asyncio.to_thread(render_markdown_to_pdf_bytes, markdown_content)
+        except Exception as exc:
+            logger.error("PDF export failed for session %s: %s", session_id, exc)
+            raise HTTPException(
+                status_code=500,
+                detail="Failed to convert report to PDF; Markdown export remains available.",
+            ) from exc
+
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="research_report_{short_id}.pdf"'
+            },
+        )
+
+    raise HTTPException(status_code=422, detail=f"Unsupported export format: {format}")

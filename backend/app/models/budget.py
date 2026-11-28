@@ -1,87 +1,188 @@
 """
-Session budget tracker — enforces hard limits on API calls, loops, and token usage
-to prevent runaway costs. Maps from brainstorm: guardrails_HITL.md (Trụ cột 2).
+SessionBudget tracker for Mowsis Deep Research Agent.
+
+Enforces hard budget limits per session (spec 00 & 02):
+- Token budget: <= 150,000 total tokens per session
+- Max loops: <= 3 reflector loops
+- Max rewrites: <= 2 HITL3 report rewrites
+- Timeout: <= 300 seconds elapsed wall-clock time
+Breaching any hard limit raises `BudgetExhaustedError` (session moves to FAILED).
+
+Also tracks soft per-session search / read caps (Q6 decision):
+- Tavily calls (default 4)
+- Scholar calls (default 6)
+- Documents read (default 8)
+Hitting soft caps logs warnings and returns False, but does not abort the session.
 """
+
+from __future__ import annotations
+
+import time
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from app.config import settings
 
 
-class SessionBudget(BaseModel):
-    """
-    Tracks and enforces resource consumption limits for a single research session.
-    All limits are configurable via environment variables.
-    """
+class BudgetExhaustedError(RuntimeError):
+    """Raised when a hard session budget constraint is breached."""
 
-    # ── API Call Limits (Per Session) ──
+    def __init__(self, reason: str, metric: str, current: int | float, limit: int | float) -> None:
+        super().__init__(f"Session budget exhausted: {reason} ({current} > {limit})")
+        self.reason = reason
+        self.metric = metric
+        self.current = current
+        self.limit = limit
+
+
+class SessionBudget(BaseModel):
+    """Tracks and enforces resource limits for a single research session."""
+
+    # ── Hard Limits (Spec 00 & 02) ──
+    session_token_budget: int = Field(default_factory=lambda: settings.session_token_budget)
+    max_loops: int = Field(default_factory=lambda: settings.max_loops)
+    max_rewrites: int = Field(default_factory=lambda: settings.max_rewrites)
+    session_timeout_seconds: int = Field(default_factory=lambda: settings.session_timeout_seconds)
+
+    # ── Hard Metrics Counters ──
+    tokens_used: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    loop_count: int = 0
+    rewrite_count: int = 0
+    start_time: float = Field(default_factory=time.monotonic)
+
+    # ── Soft Limits (Q6 decision) ──
     max_tavily_calls: int = Field(default_factory=lambda: settings.max_tavily_calls)
     current_tavily_calls: int = 0
 
     max_scholar_calls: int = Field(default_factory=lambda: settings.max_scholar_calls)
     current_scholar_calls: int = 0
 
-    # ── Loop & Document Limits ──
-    max_loop_iterations: int = Field(default_factory=lambda: settings.max_loops)
-    current_loop: int = 0
-
     max_documents_to_read: int = Field(default_factory=lambda: settings.max_documents_to_read)
     current_documents_read: int = 0
 
-    # ── Token Budget ──
-    max_total_input_tokens: int = Field(default_factory=lambda: settings.max_total_input_tokens)
-    current_total_input_tokens: int = 0
+    @property
+    def elapsed_seconds(self) -> float:
+        """Elapsed wall-clock time in seconds since session budget started."""
+        return time.monotonic() - self.start_time
 
-    def can_search(self, provider: str) -> bool:
-        """Check if there's remaining budget for a search call."""
-        if provider == "tavily":
-            return self.current_tavily_calls < self.max_tavily_calls
-        elif provider == "scholar":
-            return self.current_scholar_calls < self.max_scholar_calls
-        return False
+    def check_hard_limits(self, estimated_tokens: int = 0) -> None:
+        """
+        Validate all hard constraints before invoking external services / LLMs.
+        Raises `BudgetExhaustedError` immediately if any constraint is breached.
+        """
+        elapsed = self.elapsed_seconds
+        if elapsed > self.session_timeout_seconds:
+            raise BudgetExhaustedError(
+                reason="Timeout limit reached",
+                metric="timeout_seconds",
+                current=round(elapsed, 1),
+                limit=self.session_timeout_seconds,
+            )
 
-    def increment_search(self, provider: str) -> None:
-        """Record a search API call."""
-        if provider == "tavily":
-            if self.current_tavily_calls >= self.max_tavily_calls:
-                raise BudgetExhaustedError(
-                    f"Tavily budget exhausted: {self.current_tavily_calls}/{self.max_tavily_calls}"
-                )
-            self.current_tavily_calls += 1
-        elif provider == "scholar":
-            if self.current_scholar_calls >= self.max_scholar_calls:
-                raise BudgetExhaustedError(
-                    f"Scholar budget exhausted: {self.current_scholar_calls}/{self.max_scholar_calls}"
-                )
-            self.current_scholar_calls += 1
+        projected_tokens = self.tokens_used + estimated_tokens
+        if projected_tokens > self.session_token_budget:
+            raise BudgetExhaustedError(
+                reason="Token budget exceeded",
+                metric="tokens_used",
+                current=projected_tokens,
+                limit=self.session_token_budget,
+            )
 
-    def can_loop(self) -> bool:
-        """Check if there's remaining loop budget (circuit breaker)."""
-        return self.current_loop < self.max_loop_iterations
+        if self.loop_count > self.max_loops:
+            raise BudgetExhaustedError(
+                reason="Loop limit exceeded",
+                metric="loop_count",
+                current=self.loop_count,
+                limit=self.max_loops,
+            )
 
-    def increment_loop(self) -> None:
-        """Record a loop iteration."""
-        self.current_loop += 1
+        if self.rewrite_count > self.max_rewrites:
+            raise BudgetExhaustedError(
+                reason="Rewrite limit exceeded",
+                metric="rewrite_count",
+                current=self.rewrite_count,
+                limit=self.max_rewrites,
+            )
+
+    def record_tokens(self, in_tokens: int, out_tokens: int) -> None:
+        """Record token consumption reported by LLM `usage_metadata`."""
+        total = in_tokens + out_tokens
+        self.input_tokens += in_tokens
+        self.output_tokens += out_tokens
+        self.tokens_used += total
+        if self.tokens_used > self.session_token_budget:
+            raise BudgetExhaustedError(
+                reason="Token budget exceeded",
+                metric="tokens_used",
+                current=self.tokens_used,
+                limit=self.session_token_budget,
+            )
+
+    def record_loop(self) -> None:
+        """Increment reflector loop iteration counter."""
+        self.loop_count += 1
+        if self.loop_count > self.max_loops:
+            raise BudgetExhaustedError(
+                reason="Loop limit exceeded",
+                metric="loop_count",
+                current=self.loop_count,
+                limit=self.max_loops,
+            )
+
+    def record_rewrite(self) -> None:
+        """Increment HITL3 report rewrite counter."""
+        self.rewrite_count += 1
+        if self.rewrite_count > self.max_rewrites:
+            raise BudgetExhaustedError(
+                reason="Rewrite limit exceeded",
+                metric="rewrite_count",
+                current=self.rewrite_count,
+                limit=self.max_rewrites,
+            )
+
+    # ── Soft Caps (Does not fail session, returns False / raises soft indicator) ──
+
+    def can_search_tavily(self) -> bool:
+        return self.current_tavily_calls < self.max_tavily_calls
+
+    def increment_tavily(self) -> bool:
+        if not self.can_search_tavily():
+            return False
+        self.current_tavily_calls += 1
+        return True
+
+    def can_search_scholar(self) -> bool:
+        return self.current_scholar_calls < self.max_scholar_calls
+
+    def increment_scholar(self) -> bool:
+        if not self.can_search_scholar():
+            return False
+        self.current_scholar_calls += 1
+        return True
 
     def can_read_document(self) -> bool:
-        """Check if there's remaining document read budget."""
         return self.current_documents_read < self.max_documents_to_read
 
-    def increment_document_read(self) -> None:
-        """Record a document read."""
+    def increment_document_read(self) -> bool:
+        if not self.can_read_document():
+            return False
         self.current_documents_read += 1
+        return True
 
-    def get_usage_summary(self) -> dict:
-        """Return a summary of current resource usage."""
+    def get_summary(self) -> dict[str, Any]:
+        """Return structured summary of session budget consumption."""
         return {
+            "tokens_used": f"{self.tokens_used}/{self.session_token_budget}",
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "loop_count": f"{self.loop_count}/{self.max_loops}",
+            "rewrite_count": f"{self.rewrite_count}/{self.max_rewrites}",
+            "elapsed_seconds": round(self.elapsed_seconds, 2),
+            "timeout_seconds": self.session_timeout_seconds,
             "tavily_calls": f"{self.current_tavily_calls}/{self.max_tavily_calls}",
             "scholar_calls": f"{self.current_scholar_calls}/{self.max_scholar_calls}",
-            "loops": f"{self.current_loop}/{self.max_loop_iterations}",
             "documents_read": f"{self.current_documents_read}/{self.max_documents_to_read}",
-            "input_tokens": f"{self.current_total_input_tokens}/{self.max_total_input_tokens}",
         }
-
-
-class BudgetExhaustedError(Exception):
-    """Raised when a session budget limit is reached."""
-    pass

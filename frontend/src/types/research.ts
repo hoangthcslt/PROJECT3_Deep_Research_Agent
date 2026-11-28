@@ -1,106 +1,155 @@
 /**
- * TypeScript type definitions for the Deep Research Agent frontend.
- * Mirrors the Pydantic models from the backend API.
+ * TypeScript type definitions for the Mowsis Deep Research Agent frontend.
+ * Mirrors docs/spec/02_data_and_api.md and backend Pydantic schemas.
  */
 
-// ═══════════════════════════════════════════════
-//  Research Planning
-// ═══════════════════════════════════════════════
+export type SessionStatus =
+  | "INITIALIZED"
+  | "PLANNING"
+  | "WAITING_PLAN_APPROVAL"
+  | "SEARCHING"
+  | "WAITING_SOURCE_CURATION"
+  | "READING"
+  | "EXTRACTING"
+  | "REFLECTING"
+  | "SYNTHESIZING"
+  | "WAITING_REPORT_APPROVAL"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED";
+
+export type ResearchStep =
+  | "idle"
+  | "planning"
+  | "searching"
+  | "reading"
+  | "extracting"
+  | "reflecting"
+  | "synthesizing"
+  | "done"
+  | "error";
 
 export interface ResearchSubQuestion {
   id: string;
   question: string;
   target_source: "academic" | "web";
-  status: "pending" | "completed" | "failed";
+  status?: "pending" | "completed" | "failed";
 }
-
-// ═══════════════════════════════════════════════
-//  Sources & Documents
-// ═══════════════════════════════════════════════
 
 export interface SourceMetadata {
   source_id: string;
-  url?: string;
+  url?: string | null;
+  doi?: string | null;
   title: string;
   authors: string[];
-  year?: number;
+  year?: number | null;
   source_type: "paper" | "webpage" | "uploaded_pdf";
-  content_snippet?: string;
-  credibility_tier: 1 | 2 | 3;
-  citation_count?: number;
+  content_snippet?: string | null;
+  tier?: 1 | 2 | 3;
+  credibility_tier?: 1 | 2 | 3;
+  citation_count?: number | null;
+  approved?: boolean;
 }
-
-// ═══════════════════════════════════════════════
-//  Findings
-// ═══════════════════════════════════════════════
-
-export interface ExtractedFinding {
-  claim: string;
-  evidence: string;
-  source_ids: string[];
-  confidence_score: number;
-}
-
-export interface KnowledgeGap {
-  missing_aspect: string;
-  suggested_query: string;
-  target_source: "academic" | "web";
-}
-
-// ═══════════════════════════════════════════════
-//  API Request / Response
-// ═══════════════════════════════════════════════
 
 export interface ResearchStartRequest {
   question: string;
   depth: "quick" | "standard" | "deep";
+  year_from?: number | null;
+  year_to?: number | null;
   urls: string[];
 }
 
 export interface ResearchStartResponse {
   session_id: string;
-  status: string;
+  status: SessionStatus;
 }
 
 export interface ResearchResumeRequest {
-  action: "approve" | "modify" | "feedback";
-  payload: Record<string, unknown>;
+  action: "approve" | "modify" | "rewrite" | "cancel";
+  plan?: ResearchSubQuestion[];
+  approved_source_ids?: string[];
+  feedback?: string;
+  sections?: string[];
+  payload?: Record<string, unknown>;
 }
 
-// ═══════════════════════════════════════════════
-//  WebSocket Protocol
-// ═══════════════════════════════════════════════
+export type PendingInterruptType =
+  | "WAITING_PLAN_APPROVAL"
+  | "WAITING_SOURCE_CURATION"
+  | "WAITING_REPORT_APPROVAL";
 
-export type WSEventType =
-  | "STEP_UPDATE"
-  | "LOG_STREAM"
-  | "HITL_TRIGGER"
-  | "REPORT_CHUNK"
-  | "DONE"
-  | "ERROR";
-
-export interface WSMessage {
-  event: WSEventType;
-  timestamp: string;
-  data: Record<string, unknown>;
-}
-
-export type HITLType =
-  | "PLAN_APPROVAL_REQUIRED"
-  | "SOURCE_SELECTION_REQUIRED"
-  | "REPORT_APPROVAL_REQUIRED";
-
-export interface HITLTriggerData {
-  type: HITLType;
+export interface PendingInterrupt {
+  type: PendingInterruptType;
   plan?: ResearchSubQuestion[];
   sources?: SourceMetadata[];
   report_draft?: string;
-  message: string;
+  sources_count?: number;
+  rewrite_count?: number;
+  max_rewrites?: number;
+  message?: string;
 }
 
-// ═══════════════════════════════════════════════
-//  Knowledge Graph (Neo4j visualization)
-// ═══════════════════════════════════════════════
+export interface ResearchSessionStatusResponse {
+  session_id: string;
+  research_question: string;
+  depth: string;
+  status: SessionStatus;
+  loop_count: number;
+  rewrite_count: number;
+  max_rewrites: number;
+  tokens_used: number;
+  token_budget: number;
+  coverage_score: number;
+  pending_interrupt: PendingInterrupt | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ResearchReportResponse {
+  session_id: string;
+  status: SessionStatus;
+  markdown_content: string;
+  citations: SourceMetadata[];
+  evaluation_scores: {
+    coverage_score?: number;
+    sub_question_scores?: Record<string, number>;
+    loop_count?: number;
+    rewrite_count?: number;
+    tokens_used?: number;
+  };
+}
+
+export type WSEventType =
+  | "PLAN_CREATED"
+  | "WAITING_APPROVAL"
+  | "SEARCHING"
+  | "PAPERS_FOUND"
+  | "WAITING_SOURCE_CURATION"
+  | "READING"
+  | "NODE_STARTED"
+  | "THOUGHT_DELTA"
+  | "NODE_COMPLETED"
+  | "TOKEN_USAGE"
+  | "WAITING_REPORT_APPROVAL"
+  | "RESEARCH_COMPLETED"
+  | "ERROR"
+  | "HEARTBEAT";
+
+export interface WSEventEnvelope {
+  v: number;
+  event_id: number;
+  session_id: string;
+  type: WSEventType;
+  ts: string;
+  payload: Record<string, unknown>;
+}
+
+export interface LogEntry {
+  eventId?: number;
+  timestamp: string;
+  message: string;
+  type: "info" | "agent" | "warning" | "error";
+}
 
 export interface GraphNode {
   id: string;
@@ -115,27 +164,18 @@ export interface GraphLink {
 }
 
 export interface GraphData {
+  enabled: boolean;
   nodes: GraphNode[];
   links: GraphLink[];
 }
 
-// ═══════════════════════════════════════════════
-//  UI State
-// ═══════════════════════════════════════════════
-
-export type ResearchStep =
-  | "idle"
-  | "planning"
-  | "searching"
-  | "reading"
-  | "extracting"
-  | "reflecting"
-  | "synthesizing"
-  | "done"
-  | "error";
-
-export interface LogEntry {
-  timestamp: string;
-  message: string;
-  type: "info" | "warning" | "error" | "agent";
+export interface GraphNodeDetail {
+  enabled: boolean;
+  node: GraphNode | null;
+  neighbors: Array<{
+    id: string;
+    label: string;
+    relationship: string;
+    properties: Record<string, unknown>;
+  }>;
 }

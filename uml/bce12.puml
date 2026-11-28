@@ -1,0 +1,21 @@
+@startuml
+!include common.iuml
+left to right direction
+hide circle
+hide members
+skinparam class {
+  BackgroundColor<<boundary>> #E3F2FD
+  BackgroundColor<<control>> #FFF3E0
+  BackgroundColor<<entity>> #E8F5E9
+  BackgroundColor<<actor>> #F5F5F5
+}
+class "Người dùng" as A <<actor>>
+class "SourceCurationModal" as B0 <<boundary>>
+class "ResumeController" as C0 <<control>>
+class "Checkpointer" as C1 <<control>>
+class "Source" as E0 <<entity>>
+A --> B0
+B0 --> C0
+C0 ..> C1 : uses
+C0 --> E0
+@enduml

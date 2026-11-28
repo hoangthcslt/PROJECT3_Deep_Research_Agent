@@ -1,0 +1,27 @@
+@startuml
+!include common.iuml
+|Hệ thống|
+start
+:Lưu checkpoint và gọi interrupt(REPORT_REVIEW);
+repeat
+  :Đẩy báo cáo nháp lên giao diện;
+  |Người dùng|
+  :Đọc báo cáo và chọn hành động;
+  |Hệ thống|
+  if (Hành động là viết lại?) then (có)
+    if (Còn lượt và còn ngân sách?) then (có)
+      :Viết lại phần được chọn;
+      :Citation Guardrail kiểm tra lại;
+    else (không)
+      :Từ chối viết lại (409);
+    endif
+  endif
+repeat while (Người dùng chưa duyệt hoặc hủy?) is (đúng) not (xong)
+if (Hành động?) then (duyệt)
+  :Lưu final_reports, status = COMPLETED;
+  :Phát RESEARCH_COMPLETED;
+else (hủy)
+  :status = CANCELLED;
+endif
+stop
+@enduml
