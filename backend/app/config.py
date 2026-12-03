@@ -29,9 +29,16 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # ── LLM / Embedding (Google Gemini) ──
+    # ── LLM / Embedding (Google Gemini + Anthropic Claude) ──
+    llm_provider: str = "gemini"  # "gemini" | "claude"
     google_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    claude_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("CLAUDE_API_KEY", "ANTHROPIC_API_KEY"),
+    )
+    claude_model: str = "claude-haiku-5-5"
+    claude_judge_model: str = "claude-sonnet-5-5"
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
 
@@ -72,9 +79,10 @@ class Settings(BaseSettings):
     max_scholar_calls: int = 6
     max_documents_to_read: int = 8
 
-    # ── HITL Toggles (spec 00) ──
+    # ── HITL & Guardrail Toggles (spec 00) ──
     enable_hitl_source_curation: bool = True
     enable_hitl_report_review: bool = True
+    enable_live_citation_link_check: bool = True
 
     # ── App Settings ──
     app_env: str = "development"

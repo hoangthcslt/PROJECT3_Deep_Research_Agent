@@ -10,11 +10,13 @@ Spec compliance:
 from __future__ import annotations
 
 import operator
+import re
 from typing import Annotated, Any
 
 from typing_extensions import TypedDict
 
 from app.models.schemas import (
+    Entity,
     ExtractedFinding,
     KnowledgeGap,
     ResearchSubQuestion,
@@ -53,6 +55,61 @@ def _merge_unique_sources(
     return result
 
 
+def _merge_unique_findings(
+    existing: list[ExtractedFinding],
+    incoming: list[ExtractedFinding],
+) -> list[ExtractedFinding]:
+    """Deduplicate findings across reflection loops by normalized (claim, evidence)."""
+    result = list(existing)
+
+    def _key(f: ExtractedFinding) -> tuple[str, str]:
+        claim_k = re.sub(r"\s+", " ", f.claim.strip().lower())
+        ev_k = re.sub(r"\s+", " ", f.evidence.strip().lower())
+        return (claim_k, ev_k)
+
+    seen = {_key(f) for f in existing}
+    for item in incoming:
+        k = _key(item)
+        if k in seen:
+            continue
+        result.append(item)
+        seen.add(k)
+    return result
+
+
+def _merge_unique_entities(
+    existing: list[Entity],
+    incoming: list[Entity],
+) -> list[Entity]:
+    """Deduplicate extracted Knowledge Graph entities by case-insensitive name."""
+    result = list(existing)
+    seen = {e.name.strip().lower() for e in existing if e.name.strip()}
+    for ent in incoming:
+        key = ent.name.strip().lower()
+        if not key or key in seen:
+            continue
+        result.append(ent)
+        seen.add(key)
+    return result
+
+
+def _merge_unique_documents(
+    existing: list[dict[str, Any]],
+    incoming: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Deduplicate read documents across reflection loops by source_id."""
+    result = list(existing)
+    seen_ids = {d.get("source_id") for d in existing if d.get("source_id")}
+    for doc in incoming:
+        sid = doc.get("source_id")
+        if sid and sid in seen_ids:
+            continue
+        result.append(doc)
+        if sid:
+            seen_ids.add(sid)
+    return result
+
+
 class DeepResearchState(TypedDict, total=False):
     """
     Central LangGraph state schema for Mowsis Deep Research pipeline.
@@ -68,6 +125,7 @@ class DeepResearchState(TypedDict, total=False):
     depth: str                                              # "quick" | "standard" | "deep"
     year_range: tuple[int | None, int | None] | None       # (year_from, year_to)
     user_uploaded_files: list[str]                         # File paths to local PDFs
+    priority_urls: list[str]                               # Optional user-supplied priority URLs
 
     # ═══ Planning & HITL 1 ═══
     research_plan: list[ResearchSubQuestion]               # 3-5 sub-questions
@@ -82,15 +140,16 @@ class DeepResearchState(TypedDict, total=False):
 
     # ═══ Reading & Ingestion ═══
     # Primary field per Spec 02: `documents`
-    documents: Annotated[list[dict[str, Any]], operator.add]
+    documents: Annotated[list[dict[str, Any]], _merge_unique_documents]
     # Backward compatibility alias
-    documents_read: Annotated[list[dict[str, Any]], operator.add]
+    documents_read: Annotated[list[dict[str, Any]], _merge_unique_documents]
 
     # ═══ Knowledge Extraction ═══
     # Primary field per Spec 02: `findings`
-    findings: Annotated[list[ExtractedFinding], operator.add]
+    findings: Annotated[list[ExtractedFinding], _merge_unique_findings]
     # Backward compatibility alias
-    extracted_findings: Annotated[list[ExtractedFinding], operator.add]
+    extracted_findings: Annotated[list[ExtractedFinding], _merge_unique_findings]
+    entities: Annotated[list[Entity], _merge_unique_entities]
 
     # ═══ Reflection & Convergence (Spec 00 / W4-4) ═══
     coverage_score: float                                  # Aggregate 0.0 - 1.0 (threshold 0.75)
@@ -110,8 +169,11 @@ class DeepResearchState(TypedDict, total=False):
     rewrite_count: int                                     # Current rewrite count (0, 1, 2)
     max_rewrites: int                                      # Hard limit (default 2)
     rewrite_sections: list[str]                            # Specific section titles to rewrite
+    citation_audit: dict[str, Any]                         # Citation Guard audit summary
 
     # ═══ Resource & Safety Tracking (Spec 00 / W3-6) ═══
-    tokens_used: int                                       # Cumulative token consumption
+    tokens_used: int                                       # Cumulative total token consumption
+    input_tokens: int                                      # Cumulative prompt/input tokens
+    output_tokens: int                                     # Cumulative completion/output tokens
     status: str                                            # Current SessionStatus
     errors: Annotated[list[str], operator.add]             # Non-fatal warnings and audit logs

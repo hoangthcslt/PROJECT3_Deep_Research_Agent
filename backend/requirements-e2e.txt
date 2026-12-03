@@ -1,0 +1,4 @@
+-r requirements-dev.txt
+
+# ── Browser E2E Testing (W5-8) ──
+playwright>=1.49.0

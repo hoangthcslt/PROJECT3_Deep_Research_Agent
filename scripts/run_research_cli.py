@@ -31,11 +31,12 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
 from app.graph.workflow import build_research_graph
+from app.models.budget import SessionBudget, estimate_gemini_cost_usd
 
 
-def estimate_cost_usd(tokens: int) -> float:
-    """Rough cost estimation based on Gemini 2.5 Flash (~$0.15 / 1M tokens average)."""
-    return (tokens / 1_000_000.0) * 0.15
+def estimate_cost_usd(input_tokens: int, output_tokens: int = 0) -> float:
+    """Cost estimation based on Spec 03 Gemini 2.5 Flash rates ($0.30/1M in, $2.50/1M out)."""
+    return estimate_gemini_cost_usd(input_tokens, output_tokens)
 
 
 async def run_cli_session(
@@ -75,7 +76,8 @@ async def run_cli_session(
 
     checkpointer = MemorySaver()
     graph = build_research_graph(checkpointer=checkpointer)
-    config = {"configurable": {"thread_id": session_id}}
+    budget = SessionBudget(max_loops=max_loops, max_rewrites=2)
+    config = {"configurable": {"thread_id": session_id, "budget": budget}}
 
     current_command: Any = initial_state
 
@@ -92,9 +94,17 @@ async def run_cli_session(
             print("🎉 RESEARCH PIPELINE COMPLETED!")
             final_status = state.values.get("status", "UNKNOWN")
             tokens = state.values.get("tokens_used", 0)
-            cost = estimate_cost_usd(tokens)
+            in_tokens = state.values.get("input_tokens", 0)
+            out_tokens = state.values.get("output_tokens", 0)
+            cost = (
+                estimate_cost_usd(in_tokens, out_tokens)
+                if (in_tokens or out_tokens)
+                else estimate_cost_usd(tokens, 0)
+            )
             print(f"Final Status: {final_status}")
-            print(f"Total Tokens: {tokens:,} (~${cost:.4f} USD)")
+            print(
+                f"Total Tokens: {tokens:,} (in={in_tokens:,}, out={out_tokens:,}, ~${cost:.4f} USD)"
+            )
 
             report = state.values.get("final_report") or state.values.get("report")
             if report:

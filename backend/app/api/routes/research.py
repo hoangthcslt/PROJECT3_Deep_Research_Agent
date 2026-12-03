@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
@@ -45,6 +46,17 @@ async def start_research(request: ResearchStartRequest) -> ResearchStartResponse
     if request.year_from and request.year_to and request.year_from > request.year_to:
         raise HTTPException(status_code=422, detail="year_from must be <= year_to.")
 
+    for raw_url in request.urls:
+        cleaned_url = raw_url.strip()
+        if not cleaned_url:
+            continue
+        parsed = urlparse(cleaned_url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid priority URL '{cleaned_url}': must use http:// or https://.",
+            )
+
     rejection = check_content_safety(request.question)
     if rejection:
         raise HTTPException(status_code=422, detail=rejection)
@@ -54,6 +66,7 @@ async def start_research(request: ResearchStartRequest) -> ResearchStartResponse
         depth=request.depth,
         year_from=request.year_from,
         year_to=request.year_to,
+        priority_urls=request.urls,
     )
     logger.info("Research session started: %s", record.session_id)
 
@@ -74,8 +87,8 @@ async def upload_pdf(
     and store outside the web root (W5-7).
     """
     try:
-        # Ensure session exists before accepting file
-        session_runner.get_record(session_id)
+        # Ensure session exists (in memory or PostgreSQL) before accepting file
+        await session_runner.aget_status(session_id)
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -107,7 +120,7 @@ async def upload_pdf(
 async def get_research_status(session_id: str) -> ResearchSessionStatusResponse:
     """GET /api/v1/research/{session_id} — current status and pending HITL snapshot."""
     try:
-        status_data = session_runner.get_status(session_id)
+        status_data = await session_runner.aget_status(session_id)
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return ResearchSessionStatusResponse(**status_data)
@@ -162,7 +175,7 @@ async def cancel_research(session_id: str) -> ResearchSessionStatusResponse:
 async def get_research_report(session_id: str) -> ResearchReportResponse:
     """GET /api/v1/research/{session_id}/report — return synthesized Markdown report & citations."""
     try:
-        report_data = session_runner.get_report_data(session_id)
+        report_data = await session_runner.aget_report_data(session_id)
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

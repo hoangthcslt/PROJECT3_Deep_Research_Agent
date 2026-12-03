@@ -10,14 +10,14 @@ Spec compliance:
 - Rule 2: LLM call only; interrupt() is in a separate node (plan_approval).
 """
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
+
 from app.graph.state import DeepResearchState
 from app.guardrails.content_safety import check_content_safety
-from app.models.budget import SessionBudget
+from app.models.budget import SessionBudget, resolve_session_budget
 from app.models.schemas import ResearchSubQuestion
 from app.prompts.planner_v1 import (
     PLANNER_SYSTEM_PROMPT,
@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 async def planner_node(
     state: DeepResearchState,
+    config: RunnableConfig | None = None,
     *,
     llm: LLMService | None = None,
     budget: SessionBudget | None = None,
@@ -54,16 +55,18 @@ async def planner_node(
             "errors": [safety_violation],
         }
 
+    active_budget = resolve_session_budget(state, config, budget)
     service = llm or default_llm_service
     user_prompt = build_planner_prompt(research_question=question, year_range=year_range)
 
     try:
+        active_budget.check_hard_limits()
         llm_res = await service.generate_structured(
             prompt=user_prompt,
             response_schema=PlannerResult,
             system_instruction=PLANNER_SYSTEM_PROMPT,
             temperature=0.2,
-            budget=budget,
+            budget=active_budget,
         )
         result: PlannerResult = llm_res.data
 
@@ -88,6 +91,8 @@ async def planner_node(
             "loop_count": 0,
             "max_loops": state.get("max_loops", 3),
             "tokens_used": state.get("tokens_used", 0) + llm_res.total_tokens,
+            "input_tokens": state.get("input_tokens", 0) + llm_res.input_tokens,
+            "output_tokens": state.get("output_tokens", 0) + llm_res.output_tokens,
         }
 
     except Exception as exc:

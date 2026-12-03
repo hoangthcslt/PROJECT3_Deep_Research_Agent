@@ -18,11 +18,32 @@ Hitting soft caps logs warnings and returns False, but does not abort the sessio
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from app.config import settings
+
+# Reference pricing for Gemini 2.5 Flash (docs/spec/03_changes_from_old_report.md #7)
+GEMINI_FLASH_INPUT_USD_PER_MILLION = 0.30
+GEMINI_FLASH_OUTPUT_USD_PER_MILLION = 2.50
+
+
+def estimate_gemini_cost_usd(
+    input_tokens: int,
+    output_tokens: int,
+    *,
+    input_rate_per_million: float = GEMINI_FLASH_INPUT_USD_PER_MILLION,
+    output_rate_per_million: float = GEMINI_FLASH_OUTPUT_USD_PER_MILLION,
+) -> float:
+    """
+    Estimate USD cost from separate input and output token counts.
+    Default rates match Spec 03 for Gemini 2.5 Flash ($0.30/1M in, $2.50/1M out).
+    """
+    in_cost = (max(0, input_tokens) / 1_000_000.0) * input_rate_per_million
+    out_cost = (max(0, output_tokens) / 1_000_000.0) * output_rate_per_million
+    return in_cost + out_cost
 
 
 class BudgetExhaustedError(RuntimeError):
@@ -172,12 +193,18 @@ class SessionBudget(BaseModel):
         self.current_documents_read += 1
         return True
 
+    @property
+    def estimated_cost_usd(self) -> float:
+        """Estimated USD cost for recorded input/output tokens."""
+        return estimate_gemini_cost_usd(self.input_tokens, self.output_tokens)
+
     def get_summary(self) -> dict[str, Any]:
         """Return structured summary of session budget consumption."""
         return {
             "tokens_used": f"{self.tokens_used}/{self.session_token_budget}",
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
+            "estimated_cost_usd": round(self.estimated_cost_usd, 6),
             "loop_count": f"{self.loop_count}/{self.max_loops}",
             "rewrite_count": f"{self.rewrite_count}/{self.max_rewrites}",
             "elapsed_seconds": round(self.elapsed_seconds, 2),
@@ -186,3 +213,37 @@ class SessionBudget(BaseModel):
             "scholar_calls": f"{self.current_scholar_calls}/{self.max_scholar_calls}",
             "documents_read": f"{self.current_documents_read}/{self.max_documents_to_read}",
         }
+
+
+def resolve_session_budget(
+    state: Mapping[str, Any],
+    config: Mapping[str, Any] | None = None,
+    explicit_budget: SessionBudget | None = None,
+) -> SessionBudget:
+    """
+    Resolve the active `SessionBudget` for a LangGraph node invocation.
+
+    Priority:
+    1. Explicit `budget` injected directly (unit tests / custom callers)
+    2. Shared `SessionBudget` attached in `config["configurable"]["budget"]` (runtime)
+    3. State-derived `SessionBudget` enforcing hard token/loop/rewrite caps even without config
+    """
+    if explicit_budget is not None:
+        return explicit_budget
+
+    if config is not None:
+        configurable = config.get("configurable")
+        if isinstance(configurable, Mapping):
+            cfg_budget = configurable.get("budget")
+            if isinstance(cfg_budget, SessionBudget):
+                return cfg_budget
+
+    return SessionBudget(
+        max_loops=int(state.get("max_loops") or settings.max_loops),
+        max_rewrites=int(state.get("max_rewrites") or settings.max_rewrites),
+        tokens_used=int(state.get("tokens_used") or 0),
+        input_tokens=int(state.get("input_tokens") or 0),
+        output_tokens=int(state.get("output_tokens") or 0),
+        loop_count=int(state.get("loop_count") or 0),
+        rewrite_count=int(state.get("rewrite_count") or 0),
+    )

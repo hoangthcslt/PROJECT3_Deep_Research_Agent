@@ -525,3 +525,71 @@ async def test_uploaded_pdf_after_start_reaches_graph_state_and_reader(
         assert report_resp.status_code == 200
         citation_ids = {c["source_id"] for c in report_resp.json()["citations"]}
         assert "REF_PDF_1" in citation_ids
+
+
+@pytest.mark.asyncio
+async def test_priority_urls_appear_in_hitl2_curation_and_respect_user_selection(
+    patched_pipeline,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """User-supplied URLs must be validated at /start, shown as candidates in HITL 2, and only read if approved."""
+    read_urls_called: list[str] = []
+
+    async def tracking_read_url(url: str) -> WebScrapeResult:
+        read_urls_called.append(url)
+        return WebScrapeResult(
+            url=url,
+            title="Tracked Page",
+            full_text="LangGraph models cyclical stateful agents with durable checkpoints.",
+            extracted_date="2026-12-01",
+        )
+
+    monkeypatch.setattr("app.graph.nodes.reader.default_read_url", tracking_read_url)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        # 1. Non-http(s) URL is rejected with 422
+        bad_url_resp = await client.post(
+            "/api/v1/research/start",
+            json={
+                "question": "Compare LangGraph and CrewAI workflows",
+                "depth": "quick",
+                "urls": ["file:///etc/passwd"],
+            },
+        )
+        assert bad_url_resp.status_code == 422
+
+        # 2. Valid user URLs appear in HITL 2 candidates as REF_URL_1 and REF_URL_2
+        url_keep = "https://arxiv.org/abs/2401.99999"
+        url_skip = "https://docs.python.org/3/library/asyncio.html"
+        start_resp = await client.post(
+            "/api/v1/research/start",
+            json={
+                "question": "Compare LangGraph and CrewAI workflows",
+                "depth": "quick",
+                "urls": [url_keep, url_skip],
+            },
+        )
+        assert start_resp.status_code == 200
+        sid = start_resp.json()["session_id"]
+
+        await _wait_for_status(client, sid, "WAITING_PLAN_APPROVAL")
+        assert (await client.post(f"/api/v1/research/{sid}/resume", json={"action": "approve"})).status_code == 200
+
+        s2 = await _wait_for_status(client, sid, "WAITING_SOURCE_CURATION")
+        candidates = s2["pending_interrupt"]["sources"]
+        by_id = {c["source_id"]: c for c in candidates}
+        assert "REF_URL_1" in by_id and by_id["REF_URL_1"]["url"] == url_keep
+        assert "REF_URL_2" in by_id and by_id["REF_URL_2"]["url"] == url_skip
+        assert by_id["REF_URL_1"]["tier"] == 1  # arxiv.org classified as Tier 1
+
+        # 3. Approve only REF_URL_1 + REF_1 (deselect REF_URL_2)
+        r2 = await client.post(
+            f"/api/v1/research/{sid}/resume",
+            json={"action": "approve", "approved_source_ids": ["REF_URL_1", "REF_1"]},
+        )
+        assert r2.status_code == 200
+
+        await _wait_for_status(client, sid, "WAITING_REPORT_APPROVAL")
+        assert url_keep in read_urls_called
+        assert url_skip not in read_urls_called

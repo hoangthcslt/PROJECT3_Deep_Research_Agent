@@ -73,6 +73,7 @@ def _block_network_in_unit_tests(
 
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+    monkeypatch.setattr("app.config.settings.enable_live_citation_link_check", False)
     yield
 
 

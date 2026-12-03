@@ -79,7 +79,7 @@ export interface UseResearchWebSocketReturn {
   logs: LogEntry[];
   pendingInterrupt: PendingInterrupt | null;
   errorMessage: string | null;
-  clearInterrupt: () => void;
+  clearInterrupt: (expected?: PendingInterrupt | null) => void;
   refreshStatus: () => Promise<void>;
 }
 
@@ -268,6 +268,7 @@ export function useResearchWebSocket(
 
   useEffect(() => {
     if (!sessionId) return;
+    let cancelled = false;
     isUnmountedRef.current = false;
     lastEventIdRef.current = 0;
 
@@ -276,18 +277,23 @@ export function useResearchWebSocket(
     let retryDelay = 1000;
 
     const connect = () => {
-      if (isUnmountedRef.current) return;
+      if (cancelled || isUnmountedRef.current) return;
       const url = `${WS_BASE}/ws/${sessionId}?last_event_id=${lastEventIdRef.current}`;
       const ws = new WebSocket(url);
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (cancelled || wsRef.current !== ws) {
+          ws.close();
+          return;
+        }
         setIsConnected(true);
         retryDelay = 1000;
         appendLog("info", `Kết nối WebSocket thành công (replay > #${lastEventIdRef.current})`);
       };
 
       ws.onmessage = (event) => {
+        if (cancelled || wsRef.current !== ws) return;
         try {
           const envelope: WSEventEnvelope = JSON.parse(event.data);
           handleEnvelope(envelope);
@@ -297,6 +303,7 @@ export function useResearchWebSocket(
       };
 
       ws.onclose = () => {
+        if (cancelled || wsRef.current !== ws) return;
         setIsConnected(false);
         if (!isUnmountedRef.current) {
           reconnectTimerRef.current = window.setTimeout(() => {
@@ -307,6 +314,7 @@ export function useResearchWebSocket(
       };
 
       ws.onerror = () => {
+        if (cancelled || wsRef.current !== ws) return;
         setIsConnected(false);
       };
     };
@@ -314,16 +322,25 @@ export function useResearchWebSocket(
     connect();
 
     return () => {
+      cancelled = true;
       isUnmountedRef.current = true;
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
       }
-      wsRef.current?.close();
+      const activeWs = wsRef.current;
+      wsRef.current = null;
+      activeWs?.close();
     };
   }, [sessionId, appendLog, handleEnvelope, refreshStatus]);
 
-  const clearInterrupt = useCallback(() => {
-    setPendingInterrupt(null);
+  const clearInterrupt = useCallback((expected?: PendingInterrupt | null) => {
+    setPendingInterrupt((current) => {
+      if (expected !== undefined && current !== expected) {
+        return current;
+      }
+      return null;
+    });
   }, []);
 
   return {

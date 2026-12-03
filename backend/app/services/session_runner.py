@@ -25,7 +25,9 @@ from app.api.websocket import WebSocketManager
 from app.api.websocket import ws_manager as default_ws_manager
 from app.config import settings
 from app.db.enums import SessionStatus
+from app.db.repository import ResearchRepository
 from app.graph.workflow import build_research_graph
+from app.models.budget import SessionBudget, estimate_gemini_cost_usd
 
 logger = logging.getLogger(__name__)
 
@@ -52,13 +54,17 @@ class SessionRecord:
     year_range: tuple[int | None, int | None] | None
     status: str = SessionStatus.INITIALIZED.value
     uploaded_files: list[str] = field(default_factory=list)
+    priority_urls: list[str] = field(default_factory=list)
     pending_interrupt: dict[str, Any] | None = None
     last_resumed_interrupt_key: str | None = None
     loop_count: int = 0
     rewrite_count: int = 0
     max_rewrites: int = 2
     tokens_used: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
     coverage_score: float = 0.0
+    budget: SessionBudget | None = None
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat().replace("+00:00", "Z"))
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat().replace("+00:00", "Z"))
     task: asyncio.Task[None] | None = None
@@ -96,9 +102,11 @@ class ResearchSessionRunner:
         self,
         graph_factory: Callable[[], Any] | None = None,
         ws_manager: WebSocketManager | None = None,
+        repository: ResearchRepository | None = None,
     ) -> None:
         self._graph_factory = graph_factory or (lambda: build_research_graph(checkpointer=MemorySaver()))
         self._ws = ws_manager or default_ws_manager
+        self._repository: ResearchRepository | None = repository
         self._graph: Any | None = None
         self._sessions: dict[str, SessionRecord] = {}
 
@@ -108,13 +116,29 @@ class ResearchSessionRunner:
             self._graph = self._graph_factory()
         return self._graph
 
-    def reset_for_tests(self, graph: Any | None = None) -> None:
-        """Reset internal session registry and compiled graph (for unit tests)."""
+    def configure(
+        self,
+        *,
+        graph: Any | None = None,
+        repository: ResearchRepository | None = None,
+    ) -> None:
+        """Configure live production compiled graph (e.g. AsyncPostgresSaver) and DB repository."""
+        if graph is not None:
+            self._graph = graph
+        self._repository = repository
+
+    def reset_for_tests(
+        self,
+        graph: Any | None = None,
+        repository: ResearchRepository | None = None,
+    ) -> None:
+        """Reset internal session registry, compiled graph, and repository (for tests/demo)."""
         for rec in self._sessions.values():
             if rec.task and not rec.task.done():
                 rec.task.cancel()
         self._sessions.clear()
         self._graph = graph
+        self._repository = repository
 
     def get_record(self, session_id: str) -> SessionRecord:
         rec = self._sessions.get(session_id)
@@ -122,8 +146,156 @@ class ResearchSessionRunner:
             raise SessionNotFoundError(f"Research session '{session_id}' not found.")
         return rec
 
+    async def _get_or_restore_record(self, session_id: str) -> SessionRecord:
+        """Return in-memory SessionRecord, or rehydrate from PostgreSQL + checkpointer after restart."""
+        rec = self._sessions.get(session_id)
+        if rec is not None:
+            return rec
+
+        if self._repository is None:
+            raise SessionNotFoundError(f"Research session '{session_id}' not found.")
+
+        persisted = await asyncio.to_thread(self._repository.get_session, session_id)
+        if persisted is None:
+            raise SessionNotFoundError(f"Research session '{session_id}' not found.")
+
+        year_from = persisted.get("year_from")
+        year_to = persisted.get("year_to")
+        year_range = (year_from, year_to) if (year_from is not None or year_to is not None) else None
+        depth = str(persisted.get("depth") or "standard")
+        max_loops = DEPTH_TO_MAX_LOOPS.get(depth, 2)
+
+        rec = SessionRecord(
+            session_id=session_id,
+            research_question=str(persisted["research_question"]),
+            depth=depth,
+            year_range=year_range,
+            status=str(persisted["status"]),
+            loop_count=int(persisted.get("loop_count") or 0),
+            rewrite_count=int(persisted.get("rewrite_count") or 0),
+            max_rewrites=settings.max_rewrites,
+            tokens_used=int(persisted.get("tokens_used") or 0),
+            budget=SessionBudget(
+                max_loops=max_loops,
+                max_rewrites=settings.max_rewrites,
+                tokens_used=int(persisted.get("tokens_used") or 0),
+                loop_count=int(persisted.get("loop_count") or 0),
+                rewrite_count=int(persisted.get("rewrite_count") or 0),
+            ),
+            created_at=str(persisted["created_at"]),
+            updated_at=str(persisted["updated_at"]),
+        )
+
+        # Hydrate live interrupt & checkpoint values if present in checkpointer
+        try:
+            state_snap = await self._aget_graph_state(session_id)
+            if state_snap is not None:
+                values = state_snap.values if isinstance(state_snap.values, dict) else {}
+                rec.tokens_used = int(values.get("tokens_used", rec.tokens_used))
+                rec.input_tokens = int(values.get("input_tokens", rec.input_tokens))
+                rec.output_tokens = int(values.get("output_tokens", rec.output_tokens))
+                rec.loop_count = int(values.get("loop_count", rec.loop_count))
+                rec.rewrite_count = int(values.get("rewrite_count", rec.rewrite_count))
+                rec.coverage_score = float(values.get("coverage_score", rec.coverage_score))
+                interrupt_val = self._extract_interrupt(state_snap)
+                if interrupt_val is not None:
+                    rec.pending_interrupt = interrupt_val
+        except Exception as exc:
+            logger.warning("Could not hydrate checkpoint state for restored session %s: %s", session_id, exc)
+
+        self._sessions[session_id] = rec
+        return rec
+
     def _config_for(self, session_id: str) -> dict[str, Any]:
-        return {"configurable": {"thread_id": session_id}}
+        rec = self._sessions.get(session_id)
+        configurable: dict[str, Any] = {"thread_id": session_id}
+        if rec is not None and rec.budget is not None:
+            configurable["budget"] = rec.budget
+        return {"configurable": configurable}
+
+    async def _aget_graph_state(self, session_id: str) -> Any:
+        """Read graph state asynchronously (supports both AsyncPostgresSaver and MemorySaver)."""
+        config = self._config_for(session_id)
+        if hasattr(self.graph, "aget_state"):
+            return await self.graph.aget_state(config)
+        return self.graph.get_state(config)
+
+    async def _persist_session_snapshot(
+        self,
+        record: SessionRecord,
+        *,
+        status_override: str | None = None,
+    ) -> None:
+        if self._repository is None:
+            return
+        year_from, year_to = record.year_range if record.year_range else (None, None)
+        try:
+            await asyncio.to_thread(
+                self._repository.upsert_session,
+                session_id=record.session_id,
+                user_query=record.research_question,
+                depth_level=record.depth,
+                year_from=year_from,
+                year_to=year_to,
+                status=status_override or record.status,
+                loop_count=record.loop_count,
+                rewrite_count=record.rewrite_count,
+                tokens_used=record.tokens_used,
+            )
+        except Exception as exc:
+            logger.warning("Failed persisting session %s to DB: %s", record.session_id, exc)
+
+    async def _persist_sources_and_report(
+        self,
+        record: SessionRecord,
+        values: dict[str, Any],
+    ) -> None:
+        if self._repository is None:
+            return
+        sid = record.session_id
+        raw_sources = values.get("sources") or values.get("sources_found") or []
+        serialized_sources: list[dict[str, Any]] = [
+            s.model_dump() if hasattr(s, "model_dump") else dict(s) for s in raw_sources
+        ]
+        approved_raw = values.get("approved_source_ids")
+        approved_set = set(approved_raw) if isinstance(approved_raw, list) and approved_raw else None
+
+        if serialized_sources:
+            try:
+                await asyncio.to_thread(
+                    self._repository.upsert_sources,
+                    sid,
+                    serialized_sources,
+                    approved_set,
+                )
+            except Exception as exc:
+                logger.warning("Failed persisting sources for session %s: %s", sid, exc)
+
+        markdown = values.get("final_report") or values.get("report_draft") or values.get("report")
+        if markdown:
+            in_tok = int(values.get("input_tokens", record.input_tokens))
+            out_tok = int(values.get("output_tokens", record.output_tokens))
+            eval_scores: dict[str, Any] = {
+                "coverage_score": float(values.get("coverage_score", record.coverage_score)),
+                "sub_question_scores": values.get("sub_question_scores", {}),
+                "loop_count": int(values.get("loop_count", record.loop_count)),
+                "rewrite_count": int(values.get("rewrite_count", record.rewrite_count)),
+                "tokens_used": int(values.get("tokens_used", record.tokens_used)),
+                "input_tokens": in_tok,
+                "output_tokens": out_tok,
+                "estimated_cost_usd": round(estimate_gemini_cost_usd(in_tok, out_tok), 6),
+                "citation_audit": values.get("citation_audit", {}),
+            }
+            try:
+                await asyncio.to_thread(
+                    self._repository.upsert_final_report,
+                    session_id=sid,
+                    markdown_content=str(markdown),
+                    citations=serialized_sources,
+                    evaluation_scores=eval_scores,
+                )
+            except Exception as exc:
+                logger.warning("Failed persisting report for session %s: %s", sid, exc)
 
     async def start_session(
         self,
@@ -132,12 +304,14 @@ class ResearchSessionRunner:
         year_from: int | None = None,
         year_to: int | None = None,
         uploaded_files: list[str] | None = None,
+        priority_urls: list[str] | None = None,
         session_id: str | None = None,
     ) -> SessionRecord:
         """Create a new research session and launch the LangGraph pipeline in the background."""
         sid = session_id or str(uuid.uuid4())
         year_range = (year_from, year_to) if (year_from is not None or year_to is not None) else None
         max_loops = DEPTH_TO_MAX_LOOPS.get(depth, 2)
+        cleaned_urls = [u.strip() for u in (priority_urls or []) if u and u.strip()]
 
         record = SessionRecord(
             session_id=sid,
@@ -146,9 +320,15 @@ class ResearchSessionRunner:
             year_range=year_range,
             status=SessionStatus.INITIALIZED.value,
             uploaded_files=list(uploaded_files or []),
+            priority_urls=cleaned_urls,
             max_rewrites=settings.max_rewrites,
+            budget=SessionBudget(
+                max_loops=max_loops,
+                max_rewrites=settings.max_rewrites,
+            ),
         )
         self._sessions[sid] = record
+        await self._persist_session_snapshot(record)
 
         initial_state: dict[str, Any] = {
             "session_id": sid,
@@ -156,6 +336,7 @@ class ResearchSessionRunner:
             "depth": depth,
             "year_range": year_range,
             "user_uploaded_files": list(record.uploaded_files),
+            "priority_urls": list(record.priority_urls),
             "research_plan": [],
             "plan_approved": False,
             "sources": [],
@@ -165,6 +346,7 @@ class ResearchSessionRunner:
             "documents_read": [],
             "findings": [],
             "extracted_findings": [],
+            "entities": [],
             "coverage_score": 0.0,
             "sub_question_scores": {},
             "knowledge_gaps": [],
@@ -179,7 +361,10 @@ class ResearchSessionRunner:
             "rewrite_count": 0,
             "max_rewrites": settings.max_rewrites,
             "rewrite_sections": [],
+            "citation_audit": {},
             "tokens_used": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
             "status": SessionStatus.PLANNING.value,
             "errors": [],
         }
@@ -213,11 +398,19 @@ class ResearchSessionRunner:
                     if isinstance(update, dict):
                         if "status" in update and update["status"]:
                             incoming_status = str(update["status"])
-                            # Only set WAITING_* statuses atomically when pending_interrupt is captured
-                            if not incoming_status.startswith("WAITING_"):
+                            # Set WAITING_* and terminal statuses atomically after checkpoint/DB persistence
+                            if not incoming_status.startswith("WAITING_") and incoming_status not in (
+                                SessionStatus.COMPLETED.value,
+                                SessionStatus.FAILED.value,
+                                SessionStatus.CANCELLED.value,
+                            ):
                                 record.status = incoming_status
                         if "tokens_used" in update:
                             record.tokens_used = int(update["tokens_used"])
+                        if "input_tokens" in update:
+                            record.input_tokens = int(update["input_tokens"])
+                        if "output_tokens" in update:
+                            record.output_tokens = int(update["output_tokens"])
                         if "loop_count" in update:
                             record.loop_count = int(update["loop_count"])
                         if "rewrite_count" in update:
@@ -255,10 +448,12 @@ class ResearchSessionRunner:
                         )
 
             # Inspect final or interrupted state
-            state_snap = self.graph.get_state(config)
+            state_snap = await self._aget_graph_state(sid)
             values = state_snap.values if state_snap else {}
             if isinstance(values, dict):
                 record.tokens_used = int(values.get("tokens_used", record.tokens_used))
+                record.input_tokens = int(values.get("input_tokens", record.input_tokens))
+                record.output_tokens = int(values.get("output_tokens", record.output_tokens))
                 record.loop_count = int(values.get("loop_count", record.loop_count))
                 record.rewrite_count = int(values.get("rewrite_count", record.rewrite_count))
                 record.coverage_score = float(values.get("coverage_score", record.coverage_score))
@@ -273,26 +468,40 @@ class ResearchSessionRunner:
                 record.status = mapped_status
                 record.pending_interrupt = interrupt_val
                 record.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+                await self._persist_session_snapshot(record)
+                if isinstance(values, dict):
+                    await self._persist_sources_and_report(record, values)
                 await self._ws.emit(sid, ws_event, interrupt_val)
                 return
 
-            # Graph finished without interrupt
+            # Graph finished without interrupt — persist to DB before exposing terminal status
             record.pending_interrupt = None
-            final_status = str(values.get("status", SessionStatus.COMPLETED.value)) if isinstance(values, dict) else SessionStatus.COMPLETED.value
-            record.status = final_status
+            raw_final = (
+                str(values.get("status", SessionStatus.COMPLETED.value))
+                if isinstance(values, dict)
+                else SessionStatus.COMPLETED.value
+            )
+            terminal_status = (
+                raw_final
+                if raw_final in (SessionStatus.FAILED.value, SessionStatus.CANCELLED.value)
+                else SessionStatus.COMPLETED.value
+            )
             record.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+            await self._persist_session_snapshot(record, status_override=terminal_status)
+            if isinstance(values, dict):
+                await self._persist_sources_and_report(record, values)
+            record.status = terminal_status
 
-            if final_status == SessionStatus.FAILED.value:
+            if terminal_status == SessionStatus.FAILED.value:
                 errors = values.get("errors", []) if isinstance(values, dict) else []
                 await self._ws.emit(
                     sid,
                     "ERROR",
                     {"message": errors[-1] if errors else "Research session failed.", "errors": errors},
                 )
-            elif final_status == SessionStatus.CANCELLED.value:
+            elif terminal_status == SessionStatus.CANCELLED.value:
                 await self._ws.emit(sid, "RESEARCH_COMPLETED", {"status": "CANCELLED"})
             else:
-                record.status = SessionStatus.COMPLETED.value
                 await self._ws.emit(
                     sid,
                     "RESEARCH_COMPLETED",
@@ -307,6 +516,7 @@ class ResearchSessionRunner:
             record.status = SessionStatus.CANCELLED.value
             record.pending_interrupt = None
             record.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+            await self._persist_session_snapshot(record)
             logger.info("Background task cancelled for session %s", sid)
             raise
         except Exception as exc:
@@ -314,6 +524,7 @@ class ResearchSessionRunner:
             record.status = SessionStatus.FAILED.value
             record.pending_interrupt = None
             record.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+            await self._persist_session_snapshot(record)
             await self._ws.emit(sid, "ERROR", {"message": str(exc)})
 
     @staticmethod
@@ -344,7 +555,7 @@ class ResearchSessionRunner:
         - HITL 3 rewrite: non-empty feedback (else 422); rewrite_count < max_rewrites (else 409)
         - Idempotent: repeating an identical resume while already resumed returns current status.
         """
-        rec = self.get_record(session_id)
+        rec = await self._get_or_restore_record(session_id)
         data = dict(payload or {})
 
         async with rec.lock:
@@ -418,10 +629,10 @@ class ResearchSessionRunner:
                 else SessionStatus.READING.value
                 if int_type == "WAITING_SOURCE_CURATION"
                 else SessionStatus.SYNTHESIZING.value
-                if action == "rewrite"
-                else SessionStatus.COMPLETED.value
             )
             rec.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+            if action == "cancel":
+                await self._persist_session_snapshot(rec)
 
             rec.task = asyncio.create_task(
                 self._run_graph_step(rec, Command(resume=resume_payload)),
@@ -432,7 +643,7 @@ class ResearchSessionRunner:
 
     async def cancel_session(self, session_id: str) -> dict[str, Any]:
         """Cancel an active or paused research session."""
-        rec = self.get_record(session_id)
+        rec = await self._get_or_restore_record(session_id)
         async with rec.lock:
             if rec.task is not None and not rec.task.done():
                 rec.task.cancel()
@@ -440,7 +651,13 @@ class ResearchSessionRunner:
             rec.pending_interrupt = None
             rec.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
+        await self._persist_session_snapshot(rec)
         await self._ws.emit(session_id, "RESEARCH_COMPLETED", {"status": SessionStatus.CANCELLED.value})
+        return self.get_status(session_id)
+
+    async def aget_status(self, session_id: str) -> dict[str, Any]:
+        """Async session status lookup with PostgreSQL restart recovery."""
+        await self._get_or_restore_record(session_id)
         return self.get_status(session_id)
 
     def get_status(self, session_id: str) -> dict[str, Any]:
@@ -462,8 +679,47 @@ class ResearchSessionRunner:
             "updated_at": rec.updated_at,
         }
 
+    async def aget_report_data(self, session_id: str) -> dict[str, Any] | None:
+        """Async report lookup supporting AsyncPostgresSaver checkpoints and PostgreSQL fallback."""
+        rec = await self._get_or_restore_record(session_id)
+        try:
+            state_snap = await self._aget_graph_state(session_id)
+        except Exception:
+            state_snap = None
+        values = state_snap.values if (state_snap and isinstance(state_snap.values, dict)) else {}
+
+        markdown = values.get("final_report") or values.get("report_draft") or values.get("report")
+        if markdown:
+            raw_sources = values.get("sources") or values.get("sources_found") or []
+            citations: list[dict[str, Any]] = [
+                s.model_dump() if hasattr(s, "model_dump") else dict(s) for s in raw_sources
+            ]
+            in_tok = int(values.get("input_tokens", rec.input_tokens))
+            out_tok = int(values.get("output_tokens", rec.output_tokens))
+            return {
+                "session_id": rec.session_id,
+                "status": rec.status,
+                "markdown_content": markdown,
+                "citations": citations,
+                "evaluation_scores": {
+                    "coverage_score": float(values.get("coverage_score", rec.coverage_score)),
+                    "sub_question_scores": values.get("sub_question_scores", {}),
+                    "loop_count": int(values.get("loop_count", rec.loop_count)),
+                    "rewrite_count": int(values.get("rewrite_count", rec.rewrite_count)),
+                    "tokens_used": int(values.get("tokens_used", rec.tokens_used)),
+                    "input_tokens": in_tok,
+                    "output_tokens": out_tok,
+                    "estimated_cost_usd": round(estimate_gemini_cost_usd(in_tok, out_tok), 6),
+                    "citation_audit": values.get("citation_audit", {}),
+                },
+            }
+
+        if self._repository is not None:
+            return await asyncio.to_thread(self._repository.get_final_report, session_id)
+        return None
+
     def get_report_data(self, session_id: str) -> dict[str, Any] | None:
-        """Retrieve synthesized report, sources/citations, and evaluation metadata."""
+        """Synchronous report lookup (for MemorySaver / unit tests)."""
         rec = self.get_record(session_id)
         state_snap = self.graph.get_state(self._config_for(session_id))
         values = state_snap.values if (state_snap and isinstance(state_snap.values, dict)) else {}
@@ -476,6 +732,8 @@ class ResearchSessionRunner:
         citations: list[dict[str, Any]] = [
             s.model_dump() if hasattr(s, "model_dump") else dict(s) for s in raw_sources
         ]
+        in_tok = int(values.get("input_tokens", rec.input_tokens))
+        out_tok = int(values.get("output_tokens", rec.output_tokens))
 
         return {
             "session_id": rec.session_id,
@@ -488,6 +746,10 @@ class ResearchSessionRunner:
                 "loop_count": int(values.get("loop_count", rec.loop_count)),
                 "rewrite_count": int(values.get("rewrite_count", rec.rewrite_count)),
                 "tokens_used": int(values.get("tokens_used", rec.tokens_used)),
+                "input_tokens": in_tok,
+                "output_tokens": out_tok,
+                "estimated_cost_usd": round(estimate_gemini_cost_usd(in_tok, out_tok), 6),
+                "citation_audit": values.get("citation_audit", {}),
             },
         }
 

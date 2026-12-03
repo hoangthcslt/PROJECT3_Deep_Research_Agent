@@ -9,13 +9,13 @@ Spec compliance:
 - docs/plan.md (W4-4)
 """
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
+
 from app.graph.state import DeepResearchState
-from app.models.budget import SessionBudget
+from app.models.budget import BudgetExhaustedError, SessionBudget, resolve_session_budget
 from app.models.schemas import KnowledgeGap
 from app.prompts.reflector_v1 import (
     REFLECTOR_SYSTEM_PROMPT,
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 async def reflector_node(
     state: DeepResearchState,
+    config: RunnableConfig | None = None,
     *,
     llm: LLMService | None = None,
     budget: SessionBudget | None = None,
@@ -49,6 +50,7 @@ async def reflector_node(
     loop_count = state.get("loop_count", 0)
     max_loops = state.get("max_loops", 3)
 
+    active_budget = resolve_session_budget(state, config, budget)
     service = llm or default_llm_service
 
     # Build concise findings summary
@@ -72,12 +74,13 @@ async def reflector_node(
     )
 
     try:
+        active_budget.check_hard_limits()
         llm_res = await service.generate_structured(
             prompt=user_prompt,
             response_schema=ReflectorResult,
             system_instruction=REFLECTOR_SYSTEM_PROMPT,
             temperature=0.1,
-            budget=budget,
+            budget=active_budget,
         )
         result: ReflectorResult = llm_res.data
 
@@ -111,9 +114,18 @@ async def reflector_node(
             "reflection_summary": result.overall_assessment,
             "loop_count": loop_count + 1,
             "tokens_used": state.get("tokens_used", 0) + llm_res.total_tokens,
+            "input_tokens": state.get("input_tokens", 0) + llm_res.input_tokens,
+            "output_tokens": state.get("output_tokens", 0) + llm_res.output_tokens,
             "status": "REFLECTING",
         }
 
+    except BudgetExhaustedError as exc:
+        err_msg = f"Reflector stopped by SessionBudget: {str(exc)}"
+        logger.error(f"❌ {err_msg}")
+        return {
+            "status": "FAILED",
+            "errors": [err_msg],
+        }
     except Exception as exc:
         err_msg = f"Reflector failed: {str(exc)}"
         logger.error(f"❌ {err_msg}")

@@ -103,6 +103,37 @@ async def check_gemini_llm(cfg: Settings) -> CheckResult:
         return CheckResult("gemini_llm", "FAIL", f"{type(exc).__name__}: {exc}")
 
 
+async def check_claude_llm(cfg: Settings) -> CheckResult:
+    """Send 1 minimal prompt to Anthropic Claude when CLAUDE_API_KEY is configured."""
+    if not cfg.claude_api_key.strip():
+        if cfg.llm_provider.strip().lower() in ("claude", "anthropic"):
+            return CheckResult("claude_llm", "FAIL", "LLM_PROVIDER=claude but CLAUDE_API_KEY is empty")
+        return CheckResult("claude_llm", "SKIP", "CLAUDE_API_KEY not set (optional)")
+    try:
+        import anthropic
+
+        client = anthropic.Anthropic(api_key=cfg.claude_api_key.strip())
+        resp = await asyncio.to_thread(
+            lambda: client.messages.create(
+                model=cfg.claude_model,
+                max_tokens=16,
+                messages=[{"role": "user", "content": "Reply with exactly: OK"}],
+            )
+        )
+        text = "".join(
+            getattr(b, "text", "") for b in (resp.content or []) if getattr(b, "type", None) == "text"
+        ).strip()
+        if not text:
+            return CheckResult("claude_llm", "FAIL", f"{cfg.claude_model} returned empty text")
+        return CheckResult(
+            "claude_llm",
+            "OK",
+            f"{cfg.claude_model} (judge={cfg.claude_judge_model}) -> {text[:30]!r}",
+        )
+    except Exception as exc:
+        return CheckResult("claude_llm", "FAIL", f"{type(exc).__name__}: {exc}")
+
+
 async def check_gemini_embedding(cfg: Settings) -> CheckResult:
     """Embed 1 string and verify the vector has exactly `cfg.embedding_dim` (768) floats."""
     if not cfg.google_api_key:
@@ -268,6 +299,7 @@ CheckFn = Callable[[Settings], Awaitable[CheckResult]]
 
 DEFAULT_ASYNC_CHECKS: tuple[CheckFn, ...] = (
     check_gemini_llm,
+    check_claude_llm,
     check_gemini_embedding,
     check_tavily,
     check_semantic_scholar,

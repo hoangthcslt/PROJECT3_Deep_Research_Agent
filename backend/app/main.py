@@ -18,38 +18,46 @@ if sys.platform == "win32":
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from app.api.routes.export import router as export_router
 from app.api.routes.graph import router as graph_router
 from app.api.routes.research import router as research_router
 from app.api.websocket import router as ws_router
 from app.config import settings
-from app.db.session import setup_checkpointer
+from app.db.repository import ResearchRepository
+from app.graph.workflow import build_research_graph
 from app.services.neo4j_service import neo4j_service
 from app.services.qdrant_service import qdrant_service
+from app.services.session_runner import session_runner
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup and shutdown lifecycle events."""
+    """Startup and shutdown lifecycle events (Postgres checkpointer, Qdrant, Neo4j)."""
     # ── Startup ──
     logger.info("Starting Mowsis Deep Research Agent backend...")
-    setup_checkpointer()
-    await qdrant_service.initialize()
-    if settings.enable_neo4j:
-        await neo4j_service.initialize()
-    logger.info("All services initialized successfully.")
+    async with AsyncPostgresSaver.from_conn_string(settings.postgres_dsn) as checkpointer:
+        await checkpointer.setup()
+        session_runner.configure(
+            graph=build_research_graph(checkpointer=checkpointer),
+            repository=ResearchRepository(),
+        )
+        await qdrant_service.initialize()
+        if settings.enable_neo4j:
+            await neo4j_service.initialize()
+        logger.info("All services initialized successfully (AsyncPostgresSaver + Repository active).")
 
-    yield
+        yield
 
-    # ── Shutdown ──
-    logger.info("Shutting down services...")
-    await qdrant_service.close()
-    if settings.enable_neo4j:
-        await neo4j_service.close()
-    logger.info("Shutdown complete.")
+        # ── Shutdown ──
+        logger.info("Shutting down services...")
+        await qdrant_service.close()
+        if settings.enable_neo4j:
+            await neo4j_service.close()
+        logger.info("Shutdown complete.")
 
 
 app = FastAPI(

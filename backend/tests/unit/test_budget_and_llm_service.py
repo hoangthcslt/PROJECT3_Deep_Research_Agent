@@ -213,3 +213,86 @@ async def test_llm_service_retries_transient_error() -> None:
     res = await service.generate_text("Prompt needing retry")
     assert res.data == "Recovered response after retry"
     assert fake_client.models.call_count == 2
+
+
+# ── Claude / Anthropic Provider Tests ──
+
+
+class _FakeAnthropicMessages:
+    def __init__(self, responses: list[Any]) -> None:
+        self.responses = list(responses)
+        self.call_count = 0
+        self.last_kwargs: dict[str, Any] = {}
+
+    def create(self, **kwargs: Any) -> Any:
+        self.call_count += 1
+        self.last_kwargs = kwargs
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    def parse(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
+
+async def test_llm_service_claude_generate_text_and_budget() -> None:
+    fake_resp = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="Claude synthesized answer.")],
+        usage=SimpleNamespace(input_tokens=120, output_tokens=45),
+    )
+    fake_messages = _FakeAnthropicMessages([fake_resp])
+    fake_anthropic = SimpleNamespace(messages=fake_messages)
+
+    service = LLMService(provider="claude", model="claude-haiku-5-5", anthropic_client=fake_anthropic)
+    budget = SessionBudget()
+
+    res = await service.generate_text(
+        prompt="Summarize transformers",
+        system_instruction="Be concise",
+        budget=budget,
+    )
+
+    assert res.data == "Claude synthesized answer."
+    assert res.input_tokens == 120
+    assert res.output_tokens == 45
+    assert res.total_tokens == 165
+    assert res.model == "claude-haiku-5-5"
+    assert budget.tokens_used == 165
+    assert fake_messages.last_kwargs["system"] == "Be concise"
+
+
+async def test_llm_service_claude_generate_structured_native_parse() -> None:
+    expected = SampleSchema(title="Claude Structured Result", score=0.91)
+    fake_resp = SimpleNamespace(
+        parsed_output=expected,
+        content=[SimpleNamespace(type="text", text=expected.model_dump_json())],
+        usage=SimpleNamespace(input_tokens=90, output_tokens=30),
+    )
+    fake_messages = _FakeAnthropicMessages([fake_resp])
+    fake_anthropic = SimpleNamespace(messages=fake_messages)
+
+    service = LLMService(provider="claude", model="claude-sonnet-5-5", anthropic_client=fake_anthropic)
+    budget = SessionBudget()
+
+    res = await service.generate_structured(
+        prompt="Judge claim faithfulness",
+        response_schema=SampleSchema,
+        budget=budget,
+    )
+
+    assert isinstance(res.data, SampleSchema)
+    assert res.data.title == "Claude Structured Result"
+    assert res.data.score == 0.91
+    assert budget.tokens_used == 120
+    assert fake_messages.last_kwargs["output_format"] is SampleSchema
+
+
+def test_get_judge_llm_service_prefers_claude_when_key_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.llm_service import get_judge_llm_service
+
+    monkeypatch.setattr("app.config.settings.claude_api_key", "fake-claude-key")
+    monkeypatch.setattr("app.config.settings.claude_judge_model", "claude-sonnet-5-5")
+    judge = get_judge_llm_service()
+    assert judge.provider == "claude"
+    assert judge._resolve_model(None, judge.provider) == "claude-sonnet-5-5"

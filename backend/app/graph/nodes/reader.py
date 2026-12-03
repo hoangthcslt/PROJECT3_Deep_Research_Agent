@@ -47,69 +47,187 @@ async def reader_node(
     session_id = state.get("session_id", "default_session")
     all_sources = list(state.get("sources") or state.get("sources_found") or [])
     approved_ids = set(state.get("approved_source_ids") or [s.source_id for s in all_sources])
-    uploaded_files = state.get("user_uploaded_files", [])
+    uploaded_files = list(state.get("user_uploaded_files") or [])
+    priority_urls = list(state.get("priority_urls") or [])
+
+    existing_docs = list(state.get("documents") or state.get("documents_read") or [])
+    already_read_ids = {str(d.get("source_id")) for d in existing_docs if d.get("source_id")}
+    already_read_urls = {str(d.get("url")) for d in existing_docs if d.get("url")}
+    already_read_paths = {str(d.get("file_path")) for d in existing_docs if d.get("file_path")}
 
     url_reader = read_url_fn or default_read_url
     pdf_parser = parse_pdf_fn or default_parse_pdf
     vector_db = qdrant or default_qdrant_service
 
-    # Filter to approved sources
-    sources_to_read = [s for s in all_sources if s.source_id in approved_ids]
+    # Filter to approved sources not yet ingested in prior loops
+    sources_to_read = [
+        s
+        for s in all_sources
+        if s.source_id in approved_ids and s.source_id not in already_read_ids
+    ]
 
     documents_read: list[dict[str, Any]] = []
-    uploaded_sources: list[SourceMetadata] = []
+    extra_sources: list[SourceMetadata] = []
     errors: list[str] = []
     docs_processed = 0
 
-    # ── Read web / paper sources ──
+    def _usable_snippet(snippet: str | None) -> str:
+        if not snippet:
+            return ""
+        cleaned = snippet.strip()
+        if len(cleaned) < 20 or cleaned.lower() == "no abstract available":
+            return ""
+        return cleaned
+
+    # ── 1. Read approved web / paper sources (with abstract fallback on paywall/403) ──
     for source in sources_to_read:
         if docs_processed >= settings.max_documents_to_read:
             logger.info("Soft cap reached for max documents to read; skipping further downloads")
             break
 
+        full_text = ""
+        resolved_title = source.title
+        used_fallback_abstract = False
+
         if source.url:
             try:
                 result = await url_reader(source.url)
                 if result.full_text:
-                    sanitized_text = sanitize_external_data(result.full_text)
-                    doc_entry = {
-                        "source_id": source.source_id,
-                        "title": result.title or source.title,
-                        "content": sanitized_text,
-                        "url": source.url,
-                        "source_type": source.source_type,
-                    }
-                    documents_read.append(doc_entry)
-                    docs_processed += 1
-
-                    await vector_db.ingest_document(
-                        session_id=session_id,
-                        source_id=source.source_id,
-                        content=sanitized_text,
-                        metadata={
-                            "source_url": source.url,
-                            "source_type": source.source_type,
-                            "title": result.title or source.title,
-                        },
-                    )
-                    logger.info(f"📖 Reader: Ingested '{result.title}' ({source.source_id})")
+                    full_text = result.full_text
+                    resolved_title = result.title or source.title
                 else:
-                    logger.warning(f"⚠️ Reader: Empty content from {source.url}")
-
+                    logger.warning("⚠️ Reader: Empty content from %s (%s)", source.url, result.title)
             except Exception as exc:
                 err_msg = f"Failed to read source {source.source_id} ({source.url}): {str(exc)}"
-                logger.error(f"❌ {err_msg}")
+                logger.warning("⚠️ %s", err_msg)
                 errors.append(err_msg)
 
-    # ── Read user-uploaded PDFs ──
+        if not full_text:
+            snippet = _usable_snippet(source.content_snippet)
+            if snippet:
+                full_text = f"Title: {source.title}\n\nAbstract / Summary:\n{snippet}"
+                used_fallback_abstract = True
+                logger.info(
+                    "📖 Reader: Falling back to stored abstract/snippet for %s (%s)",
+                    source.source_id,
+                    source.title[:50],
+                )
+
+        if not full_text:
+            continue
+
+        try:
+            sanitized_text = sanitize_external_data(full_text)
+            doc_entry: dict[str, Any] = {
+                "source_id": source.source_id,
+                "title": resolved_title,
+                "content": sanitized_text,
+                "url": source.url,
+                "source_type": source.source_type,
+                "fallback_abstract": used_fallback_abstract,
+            }
+            documents_read.append(doc_entry)
+            docs_processed += 1
+            already_read_ids.add(source.source_id)
+            if source.url:
+                already_read_urls.add(source.url)
+
+            await vector_db.ingest_document(
+                session_id=session_id,
+                source_id=source.source_id,
+                content=sanitized_text,
+                source_type=source.source_type,
+                title=resolved_title,
+                url=source.url,
+                metadata={
+                    "source_url": source.url,
+                    "source_type": source.source_type,
+                    "title": resolved_title,
+                    "fallback_abstract": used_fallback_abstract,
+                },
+            )
+            logger.info(f"📖 Reader: Ingested '{resolved_title}' ({source.source_id})")
+        except Exception as exc:
+            err_msg = f"Failed to ingest source {source.source_id}: {str(exc)}"
+            logger.error(f"❌ {err_msg}")
+            errors.append(err_msg)
+
+    # ── 2. Read user-supplied priority URLs (SSRF-protected via read_url) ──
+    existing_source_urls = {s.url for s in all_sources if s.url} | already_read_urls
+    for idx, raw_url in enumerate(priority_urls, start=1):
+        if docs_processed >= settings.max_documents_to_read:
+            break
+
+        cleaned_url = raw_url.strip()
+        if not cleaned_url or cleaned_url in existing_source_urls:
+            continue
+
+        url_source_id = f"REF_URL_{idx}"
+        if url_source_id in already_read_ids:
+            continue
+
+        try:
+            result = await url_reader(cleaned_url)
+            if result.full_text:
+                sanitized_text = sanitize_external_data(result.full_text)
+                title = result.title or cleaned_url
+                doc_entry = {
+                    "source_id": url_source_id,
+                    "title": title,
+                    "content": sanitized_text,
+                    "url": cleaned_url,
+                    "source_type": "webpage",
+                }
+                documents_read.append(doc_entry)
+                extra_sources.append(
+                    SourceMetadata(
+                        source_id=url_source_id,
+                        url=cleaned_url,
+                        title=title,
+                        source_type="webpage",
+                        tier=2,
+                        credibility_tier=2,
+                        content_snippet=sanitized_text[:240],
+                        approved=True,
+                    )
+                )
+                docs_processed += 1
+                existing_source_urls.add(cleaned_url)
+                already_read_ids.add(url_source_id)
+
+                await vector_db.ingest_document(
+                    session_id=session_id,
+                    source_id=url_source_id,
+                    content=sanitized_text,
+                    source_type="webpage",
+                    title=title,
+                    url=cleaned_url,
+                    metadata={
+                        "source_url": cleaned_url,
+                        "source_type": "webpage",
+                        "title": title,
+                    },
+                )
+                logger.info(f"📖 Reader: Ingested priority URL '{cleaned_url}' ({url_source_id})")
+        except Exception as exc:
+            err_msg = f"Failed to read priority URL {cleaned_url}: {str(exc)}"
+            logger.error(f"❌ {err_msg}")
+            errors.append(err_msg)
+
+    # ── 3. Read user-uploaded PDFs (skip already ingested paths on loop > 0) ──
     for idx, file_path in enumerate(uploaded_files, start=1):
         if docs_processed >= settings.max_documents_to_read:
             break
+        if file_path in already_read_paths:
+            continue
+
+        pdf_source_id = f"REF_PDF_{idx}"
+        if pdf_source_id in already_read_ids:
+            continue
 
         try:
             pdf_res = pdf_parser(file_path)
             if pdf_res.full_text:
-                pdf_source_id = f"REF_PDF_{idx}"
                 sanitized_text = sanitize_external_data(pdf_res.full_text)
                 title = pdf_res.metadata.get("title") or Path(file_path).name
 
@@ -122,7 +240,7 @@ async def reader_node(
                     "page_count": pdf_res.page_count,
                 }
                 documents_read.append(doc_entry)
-                uploaded_sources.append(
+                extra_sources.append(
                     SourceMetadata(
                         source_id=pdf_source_id,
                         title=str(title),
@@ -134,11 +252,16 @@ async def reader_node(
                     )
                 )
                 docs_processed += 1
+                already_read_paths.add(file_path)
+                already_read_ids.add(pdf_source_id)
 
                 await vector_db.ingest_document(
                     session_id=session_id,
                     source_id=pdf_source_id,
                     content=sanitized_text,
+                    source_type="uploaded_pdf",
+                    title=str(title),
+                    url=None,
                     metadata={
                         "source_type": "uploaded_pdf",
                         "title": title,
@@ -152,11 +275,11 @@ async def reader_node(
             logger.error(f"❌ {err_msg}")
             errors.append(err_msg)
 
-    logger.info(f"📖 Reader: Successfully ingested {len(documents_read)} documents into Qdrant")
+    logger.info(f"📖 Reader: Successfully ingested {len(documents_read)} new documents into Qdrant")
 
     return {
-        "sources": uploaded_sources,
-        "sources_found": uploaded_sources,
+        "sources": extra_sources,
+        "sources_found": extra_sources,
         "documents": documents_read,
         "documents_read": documents_read,
         "status": "EXTRACTING",

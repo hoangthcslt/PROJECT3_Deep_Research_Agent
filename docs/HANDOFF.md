@@ -4,11 +4,10 @@
 
 ## 1. Hiện trạng tổng quan
 - **Nhánh chính:** `main` (đồng bộ với `origin/main`).
-- **Mốc hiện tại:** **Đã hoàn thành trọn vẹn Tuần 3 (`W3-0`..`W3-8`), Tuần 4 (`W4-1`..`W4-10`) và lõi Tuần 5 (`W5-1`..`W5-5`, `W5-7`, UAT trình duyệt + demo backend của `W5-8`).**
-- **Giai đoạn tiếp theo:** Bắt đầu **Tuần 6 — Đánh giá thực nghiệm (`W6-1` → `W6-6`)**, sau đó sang **Tuần 7 — Đóng gói & bảo vệ (`W7-1` → `W7-6`)**.
+- **Mốc hiện tại:** **Đã hoàn thành trọn vẹn Tuần 3 (`W3-0`..`W3-8`), Tuần 4 (`W4-1`..`W4-10`), lõi Tuần 5 (`W5-1`..`W5-5`, `W5-7`, `W5-8` Playwright E2E + CI + UAT) và đợt Hardening/Debug Tuần 7 (sửa dứt điểm 9 lỗi Nhóm A, B, C về Extractor attribution, SessionBudget, Reader fallback, Neo4j KG Builder, Citation Guard, PostgreSQL `AsyncPostgresSaver` + Repository persistence).**
+- **Giai đoạn tiếp theo:** Bắt đầu **Đánh giá thực nghiệm (`W6-1` → `W6-6`, dời sang Tuần 8 báo cáo)**, sau đó sang **Đóng gói & bảo vệ (`W7-1` → `W7-6`)**.
 - **Hạng mục tạm gác có chủ đích:**
-  - `W5-6` (Google OAuth2 & UC-13 Phản hồi nguồn): trong `docs/plan.md` ghi rõ *"mở rộng, làm nếu đủ thời gian"*, tạm để sau để ưu tiên benchmark Tuần 6.
-  - Tự động hóa Playwright E2E trong CI (phần còn lại của `W5-8`): đã có `scripts/run_demo_backend.py` và đã UAT thủ công đủ 4 màn hình + 3 modal HITL; chưa thêm test suite `.spec.ts` của Playwright.
+  - `W5-6` (Google OAuth2 & UC-13 Phản hồi nguồn): trong `docs/plan.md` ghi rõ *"mở rộng, làm nếu đủ thời gian"*, tạm để sau để ưu tiên benchmark `W6-1`..`W6-6`.
 
 ## 2. Thứ tự tài liệu gốc (Source of Truth)
 1. `AGENTS.md` — quy tắc bắt buộc (No Citation No Claim, HITL node riêng, không hardcode secret/path, gọi LLM qua `llm_service`, unit test không mạng).
@@ -22,7 +21,7 @@
 | Thành phần | Tệp chính | Trạng thái & Ghi chú |
 |---|---|---|
 | **Config & Budget** | `config.py`, `models/budget.py`, `models/schemas.py` | Đọc từ `.env` (không hardcode mật khẩu); `SessionBudget` cứng: 150k token, 3 vòng lặp, 2 lượt viết lại, timeout 300s (`BudgetExhaustedError`); soft caps cho Tavily/Scholar/Doc read (quyết định Q6). |
-| **PostgreSQL & Checkpointer** | `db/models.py`, `db/enums.py`, `db/session.py`, `alembic/` | 6 bảng ORM chuẩn Spec 02 + `SessionStatus` 13 trạng thái; Alembic head `4271e8de0b34`; `PostgresSaver.setup()`; script `scripts/reset_db.py`. |
+| **PostgreSQL & Checkpointer** | `db/models.py`, `db/enums.py`, `db/session.py`, `db/repository.py`, `alembic/` | 6 bảng ORM chuẩn Spec 02 + `SessionStatus` 13 trạng thái; Alembic head `4271e8de0b34`; `AsyncPostgresSaver` nối trong `main.py` lifespan + `ResearchRepository` lưu `research_sessions`/`sources`/`final_reports` & khôi phục sau restart; script `scripts/reset_db.py`. |
 | **LLM & Embedding** | `services/llm_service.py`, `services/embedding_service.py` | Dùng thẳng SDK `google-genai` v1beta (quyết định Q8): structured JSON output (`response_schema`), retry tenacity, đếm token từ `usage_metadata`, embedding `gemini-embedding-001` 768 chiều (batch <= 100, không fallback vector 0). |
 | **Qdrant & Neo4j** | `services/qdrant_service.py`, `services/neo4j_service.py` | Qdrant 768d cosine dùng `query_points`, luôn lọc `session_id`. Neo4j pluggable qua `ENABLE_NEO4J`, hỗ trợ Aura Cloud, `MERGE` idempotent với ràng buộc kép `(session_id, ref_id)` và `author_id`. |
 | **5 Tools lõi** | `tools/search_papers.py`, `search_web.py`, `cache.py`, `read_url.py`, `parse_pdf.py`, `extract_findings.py` | Semantic Scholar dùng header `x-api-key`, `aiolimiter` 1.2s (< 1 req/s theo khuyến cáo của AI2), cache SQLite 7 ngày; Tavily async; `read_url` chặn SSRF kể cả redirect (<= 5MB, 15s); `parse_pdf` (`pymupdf4llm`) giữ bảng Markdown & cảnh báo scan PDF; `extract_findings` (prompt `prompts/extract_findings_v1.py`) đối soát chuỗi `evidence` trong văn bản gốc. |
@@ -40,12 +39,13 @@
 - `scripts/reset_db.py` — reset bảng PostgreSQL + `alembic upgrade head` + `PostgresSaver.setup()`.
 
 ## 4. Cổng chất lượng đã xác nhận (mốc handoff)
-- **Backend Unit Tests:** `97 passed, 11 deselected` (`cd backend; .\.venv\Scripts\pytest -m "not integration and not e2e"`) — chạy 100% offline, chặn socket ngoại vi trong `conftest.py`.
+- **Backend Unit Tests:** `112 passed, 15 deselected` (`cd backend; .\.venv\Scripts\pytest -m "not integration and not e2e"`) — chạy 100% offline, chặn socket ngoại vi trong `conftest.py` (gồm 11 test hồi quy `test_audit_remediations.py`, multi-provider Gemini/Claude, và priority URLs).
+- **Playwright Browser E2E Tests:** `4 passed, 123 deselected` (`cd backend; .\.venv\Scripts\pytest -m e2e`) — chạy Chromium headless với `scripts/run_demo_backend.py` + Vite frontend (luồng thành công, hủy, viết lại 2/2, reload), đã cấu hình job `e2e-playwright` trong `.github/workflows/ci.yml` và tài liệu UAT thủ công `docs/uat_checklist.md`.
 - **Ruff Linter:** `0 errors` (`cd backend; .\.venv\Scripts\ruff check . ..\scripts`).
-- **Mypy Type Check:** `0 errors` trên **62 tệp nguồn** (`cd backend; .\.venv\Scripts\mypy app ..\scripts`), đã gỡ sạch 100% ngoại lệ nợ kỹ thuật trong `backend/pyproject.toml`.
+- **Mypy Type Check:** `0 errors` trên **63 tệp nguồn** (`cd backend; .\.venv\Scripts\mypy app ..\scripts`), đã gỡ sạch 100% ngoại lệ nợ kỹ thuật trong `backend/pyproject.toml`.
 - **Frontend Build:** `tsc -b && vite build` **PASSED** (0 lỗi TypeScript).
 - **Live Integration Tests:** đã xác nhận chạy thật thành công trên PostgreSQL 15, Qdrant, Neo4j Aura Cloud, Tavily và Semantic Scholar API key mới cấp.
-- **Báo cáo tuần & ảnh minh chứng:** `report/weekly/bao_cao_tuan_3_4.md` + `report/weekly/images/` và `report/weekly/bao_cao_tuan_6.md` + `report/weekly/images_week5/` (7 ảnh chụp thực tế).
+- **Báo cáo tuần & ảnh minh chứng:** `report/weekly/bao_cao_tuan_3_4.md` + `report/weekly/images/`, `report/weekly/bao_cao_tuan_6.md` + `report/weekly/images_week5/` (7 ảnh), và `report/weekly/bao_cao_tuan_7.md` + `report/weekly/images_week7/` (5 ảnh).
 
 ## 5. Lưu ý môi trường cục bộ (Windows / PowerShell)
 - **Python venv:** `backend\.venv\Scripts\python.exe` (Python 3.11).

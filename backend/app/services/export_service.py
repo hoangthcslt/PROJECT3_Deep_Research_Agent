@@ -16,14 +16,22 @@ from typing import Any
 
 import pymupdf
 
+_BIBTEX_ESCAPES = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+}
+_BIBTEX_ESCAPE_RE = re.compile(r"[\\&%$#_{}]")
+
 
 def _escape_bibtex_text(value: str) -> str:
-    """Escape LaTeX/BibTeX special characters in textual fields."""
-    escaped = value.replace("\\", "\\textbackslash{}")
-    for char in ("&", "%", "$", "#", "_"):
-        escaped = escaped.replace(char, f"\\{char}")
-    escaped = escaped.replace("{", "\\{").replace("}", "\\}")
-    return escaped.strip()
+    """Escape LaTeX/BibTeX special characters in a single pass."""
+    return _BIBTEX_ESCAPE_RE.sub(lambda m: _BIBTEX_ESCAPES[m.group(0)], value).strip()
 
 
 def _sanitize_cite_key(ref_id: str, fallback_index: int) -> str:

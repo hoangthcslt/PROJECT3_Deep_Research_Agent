@@ -110,6 +110,7 @@ export default function ResearchProgress() {
   // ── HITL 1 Handlers ──
   const handlePlanResume = async (mode: "approve" | "modify" | "cancel") => {
     if (!sessionId) return;
+    const activeInterrupt = pendingInterrupt;
     setActionError(null);
 
     if (mode === "modify") {
@@ -121,7 +122,7 @@ export default function ResearchProgress() {
       setIsSubmitting(true);
       try {
         await api.resumeResearch(sessionId, { action: "modify", plan: cleaned });
-        clearInterrupt();
+        clearInterrupt(activeInterrupt);
       } catch (err) {
         setActionError(err instanceof Error ? err.message : "Gửi chỉnh sửa thất bại.");
       } finally {
@@ -133,7 +134,7 @@ export default function ResearchProgress() {
     setIsSubmitting(true);
     try {
       await api.resumeResearch(sessionId, { action: mode });
-      clearInterrupt();
+      clearInterrupt(activeInterrupt);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Thao tác thất bại.");
     } finally {
@@ -150,6 +151,7 @@ export default function ResearchProgress() {
 
   const handleSourceCurationResume = async (mode: "approve" | "cancel") => {
     if (!sessionId) return;
+    const activeInterrupt = pendingInterrupt;
     setActionError(null);
 
     const candidates = pendingInterrupt?.sources || [];
@@ -164,7 +166,7 @@ export default function ResearchProgress() {
         action: mode,
         approved_source_ids: mode === "approve" ? selectedSourceIds : undefined,
       });
-      clearInterrupt();
+      clearInterrupt(activeInterrupt);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Xác nhận nguồn thất bại.");
     } finally {
@@ -175,6 +177,7 @@ export default function ResearchProgress() {
   // ── HITL 3 Handlers ──
   const handleReportReviewResume = async (mode: "approve" | "rewrite" | "cancel") => {
     if (!sessionId) return;
+    const activeInterrupt = pendingInterrupt;
     setActionError(null);
 
     if (mode === "rewrite") {
@@ -195,7 +198,7 @@ export default function ResearchProgress() {
         feedback: mode === "rewrite" ? rewriteFeedback.trim() : undefined,
         sections: mode === "rewrite" ? rewriteSections : undefined,
       });
-      clearInterrupt();
+      clearInterrupt(activeInterrupt);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Thao tác thất bại.");
     } finally {

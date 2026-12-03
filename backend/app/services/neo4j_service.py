@@ -302,10 +302,18 @@ class Neo4jService:
             result = await session.run(query, session_id=session_id)
             record = await result.single()
             if record:
+                nodes = [n for n in (record["nodes"] or []) if n.get("id") is not None]
+                links = [
+                    lk
+                    for lk in (record["links"] or [])
+                    if lk.get("source") is not None
+                    and lk.get("target") is not None
+                    and lk.get("type") is not None
+                ]
                 return {
                     "enabled": True,
-                    "nodes": record["nodes"] or [],
-                    "links": record["links"] or [],
+                    "nodes": nodes,
+                    "links": links,
                 }
 
         return {"enabled": True, "nodes": [], "links": []}

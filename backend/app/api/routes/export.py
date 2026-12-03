@@ -27,7 +27,7 @@ async def export_report(
     Export the research report or BibTeX references.
     """
     try:
-        report_data = session_runner.get_report_data(session_id)
+        report_data = await session_runner.aget_report_data(session_id)
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlparse
 
 from app.config import settings
 from app.graph.state import DeepResearchState
@@ -95,7 +96,42 @@ async def searcher_node(
 
     new_sources: list[SourceMetadata] = []
     errors: list[str] = []
-    ref_counter = len(existing_sources)
+    ref_counter = sum(
+        1 for s in existing_sources if not s.source_id.startswith(("REF_URL_", "REF_PDF_"))
+    )
+
+    # Seed user-supplied priority URLs as HITL 2 candidates on the first loop
+    if loop_count == 0:
+        priority_urls = list(state.get("priority_urls") or [])
+        url_counter = sum(1 for s in existing_sources if s.source_id.startswith("REF_URL_"))
+        for raw_url in priority_urls:
+            cleaned_url = raw_url.strip()
+            if not cleaned_url or cleaned_url in existing_urls:
+                continue
+            parsed = urlparse(cleaned_url)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                errors.append(f"Skipped invalid priority URL: {cleaned_url}")
+                continue
+            url_counter += 1
+            tier = _classify_tier(cleaned_url, "webpage")
+            new_sources.append(
+                SourceMetadata(
+                    source_id=f"REF_URL_{url_counter}",
+                    url=cleaned_url,
+                    title=parsed.netloc + (parsed.path if parsed.path not in ("", "/") else ""),
+                    authors=[],
+                    author_details=[],
+                    year=None,
+                    doi=None,
+                    source_type="webpage",
+                    content_snippet="URL ưu tiên do người dùng cung cấp.",
+                    tier=tier,
+                    credibility_tier=tier,
+                    citation_count=None,
+                    approved=True,
+                )
+            )
+            existing_urls.add(cleaned_url)
 
     scholar_calls = 0
     tavily_calls = 0

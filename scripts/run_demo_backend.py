@@ -10,7 +10,10 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import os
+import re
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -53,8 +56,16 @@ from app.services.session_runner import session_runner
 class DemoFakeLLM:
     """Deterministic LLM double producing realistic IT survey outputs."""
 
+    def __init__(self, delay_scale: float = 1.0) -> None:
+        self._delay_scale = max(0.0, delay_scale)
+
+    async def _sleep(self, seconds: float) -> None:
+        delay = seconds * self._delay_scale
+        if delay > 0:
+            await asyncio.sleep(delay)
+
     async def generate_structured(self, prompt: str, response_schema: type[Any], **kwargs: Any) -> LLMResult[Any]:
-        await asyncio.sleep(0.4)
+        await self._sleep(0.4)
         if response_schema == PlannerResult:
             return LLMResult(
                 data=PlannerResult(
@@ -121,9 +132,24 @@ class DemoFakeLLM:
         raise ValueError(f"Unsupported schema in demo server: {response_schema}")
 
     async def generate_text(self, prompt: str, **kwargs: Any) -> LLMResult[str]:
-        await asyncio.sleep(0.5)
+        await self._sleep(0.5)
+        revision_banner = ""
+        if "[HITL 3 REWRITE INSTRUCTIONS]" in prompt:
+            prior_nums = [int(n) for n in re.findall(r"Bản hiệu chỉnh #(\d+)", prompt)]
+            rev_num = max(prior_nums, default=0) + 1
+            fb_match = re.search(r"Reviewer Feedback:\s*(.+)", prompt)
+            sec_match = re.search(r"requested revisions for\s*(.+)\.", prompt)
+            feedback_text = fb_match.group(1).strip() if fb_match else "Đã điều chỉnh theo yêu cầu."
+            sections_text = sec_match.group(1).strip() if sec_match else "toàn bộ báo cáo"
+            ref_tag = "[^REF_1]" if rev_num % 2 == 1 else "[^REF_2]"
+            revision_banner = (
+                f"> **Bản hiệu chỉnh #{rev_num}** ({sections_text}): "
+                f"Đã cập nhật phân tích theo phản hồi \"{feedback_text}\" dựa trên bằng chứng đối soát {ref_tag}.\n\n"
+            )
+
         report_md = (
             "# Khảo sát Kiến trúc Hệ thống Multi-Agent: LangGraph, CrewAI và AutoGen\n\n"
+            f"{revision_banner}"
             "## 1. Tóm tắt Điều hành (Executive Summary)\n"
             "Các framework điều phối tác nhân AI hiện đại phân hóa rõ rệt theo mô hình kiểm soát luồng thực thi. "
             "LangGraph sử dụng đồ thị trạng thái có chu trình (cyclic state machine) với cơ chế checkpoint bền vững cho phép tạm dừng và khôi phục HITL tất định [^REF_1]. "
@@ -148,15 +174,17 @@ class DemoFakeLLM:
         return LLMResult(data=report_md, input_tokens=1600, output_tokens=940, total_tokens=2540)
 
 
-def install_demo_doubles() -> None:
+def install_demo_doubles(delay_scale: float = 1.0) -> None:
     """Wire deterministic doubles into the running FastAPI app."""
-    fake_llm = DemoFakeLLM()
+    scale = max(0.0, delay_scale)
+    fake_llm = DemoFakeLLM(delay_scale=scale)
     planner_mod.default_llm_service = fake_llm  # type: ignore[assignment]
     reflector_mod.default_llm_service = fake_llm  # type: ignore[assignment]
     synthesizer_mod.default_llm_service = fake_llm  # type: ignore[assignment]
 
     async def fake_papers(query: str, **kwargs: Any) -> list[PaperSearchResult]:
-        await asyncio.sleep(0.2)
+        if scale > 0:
+            await asyncio.sleep(0.2 * scale)
         return [
             PaperSearchResult(
                 paper_id="p_lg_2024",
@@ -181,7 +209,8 @@ def install_demo_doubles() -> None:
         ]
 
     async def fake_web(query: str, **kwargs: Any) -> list[WebSearchResult]:
-        await asyncio.sleep(0.2)
+        if scale > 0:
+            await asyncio.sleep(0.2 * scale)
         return [
             WebSearchResult(
                 title="Human-in-the-Loop Checkpointing Patterns for Multi-Agent Systems",
@@ -236,11 +265,19 @@ def install_demo_doubles() -> None:
     extractor_mod.default_qdrant_service = mock_qdrant
     extractor_mod.default_extract_key_findings = fake_extract  # type: ignore[assignment]
 
+    # Disable live external citation link checks in offline demo mode
+    settings.enable_live_citation_link_check = False
+
     # Provide a rich deterministic Knowledge Graph subgraph for Screen 4 UAT
     settings.enable_neo4j = True
     neo4j_service.enabled = True
     neo4j_service.initialize = AsyncMock(return_value=None)  # type: ignore[method-assign]
     neo4j_service.close = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.merge_source_node = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.merge_author_and_link = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.merge_finding_node = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.merge_concept_node = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.link_source_discusses_concept = AsyncMock(return_value=None)  # type: ignore[method-assign]
     neo4j_service.create_paper_node = AsyncMock(return_value=None)  # type: ignore[method-assign]
     neo4j_service.create_author_and_link = AsyncMock(return_value=None)  # type: ignore[method-assign]
     neo4j_service.create_finding_node = AsyncMock(return_value=None)  # type: ignore[method-assign]
@@ -298,6 +335,20 @@ def install_demo_doubles() -> None:
     app.router.lifespan_context = demo_lifespan
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run deterministic FakeLLM demo backend for UAT/E2E.")
+    parser.add_argument("--host", default=os.getenv("DEMO_BACKEND_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.getenv("DEMO_BACKEND_PORT", "8000")))
+    parser.add_argument(
+        "--delay-scale",
+        type=float,
+        default=float(os.getenv("DEMO_DELAY_SCALE", "1.0")),
+        help="Multiplier for simulated LLM/search delays (use 0 for fastest E2E runs).",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    install_demo_doubles()
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info")
+    args = parse_args()
+    install_demo_doubles(delay_scale=args.delay_scale)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")

@@ -197,6 +197,49 @@ async def verify_all_source_links(
     return results
 
 
+def prune_uncited_claim_sentences(
+    report_markdown: str,
+    uncited_sentences: list[str],
+) -> str:
+    """
+    Deterministically remove uncited factual claim sentences from a report
+    when guardrail repair cannot ground them (Rule 1: No Citation, No Claim).
+    """
+    if not report_markdown or not uncited_sentences:
+        return report_markdown
+
+    cleaned = report_markdown
+    for snippet in uncited_sentences:
+        if not snippet:
+            continue
+        # Remove only the flagged sentence without crossing prior sentence boundaries
+        escaped_prefix = re.escape(snippet[:80])
+        cleaned = re.sub(
+            rf"[^.!?\n]*{escaped_prefix}[^.!?\n]*[.!?]?",
+            "",
+            cleaned,
+        )
+
+    # Collapse extra blank lines / double spaces introduced by sentence removal
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def strip_dead_link_citations(
+    report_markdown: str,
+    dead_source_ids: list[str],
+) -> str:
+    """Remove inline citation tags referencing sources whose URLs/DOIs failed verification."""
+    if not report_markdown or not dead_source_ids:
+        return report_markdown
+
+    sanitized = report_markdown
+    for sid in dead_source_ids:
+        sanitized = re.sub(rf"\[\^{re.escape(sid)}\]", "", sanitized)
+    return re.sub(r"[ \t]{2,}", " ", sanitized)
+
+
 def audit_report_citations(
     report_markdown: str,
     sources: list[SourceMetadata],
