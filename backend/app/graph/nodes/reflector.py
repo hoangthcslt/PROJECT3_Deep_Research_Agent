@@ -17,7 +17,7 @@ from langchain_core.runnables import RunnableConfig
 from app.graph.state import DeepResearchState
 from app.models.budget import BudgetExhaustedError, SessionBudget, resolve_session_budget
 from app.models.schemas import KnowledgeGap
-from app.prompts.reflector_v1 import (
+from app.prompts.reflector_v2 import (
     REFLECTOR_SYSTEM_PROMPT,
     ReflectorResult,
     build_reflector_prompt,

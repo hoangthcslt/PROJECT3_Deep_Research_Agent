@@ -25,6 +25,7 @@ from tenacity import (
 )
 
 from app.config import settings
+from app.tools.cache import get_cached_embeddings, set_cached_embeddings
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +48,13 @@ class EmbeddingService:
         client: genai.Client | None = None,
         model: str | None = None,
         dimension: int | None = None,
+        use_cache: bool | None = None,
     ) -> None:
         self._client = client
         self._model = model or settings.embedding_model
         self._dimension = dimension or settings.embedding_dim
+        # Default to SQLite caching for real API calls; bypass when mock client is injected unless opted in
+        self._use_cache = (client is None) if use_cache is None else use_cache
 
     @property
     def client(self) -> genai.Client:
@@ -63,8 +67,8 @@ class EmbeddingService:
 
     @retry(
         retry=retry_if_exception(_is_transient_error),
-        stop=stop_after_attempt(4),
-        wait=wait_exponential(multiplier=1.5, min=2, max=16),
+        stop=stop_after_attempt(5),
+        wait=wait_exponential(multiplier=2.0, min=3, max=35),
         reraise=True,
     )
     def _call_embed_sync(
@@ -90,37 +94,77 @@ class EmbeddingService:
     ) -> list[list[float]]:
         """
         Generate embeddings for a list of document chunks.
-        Splits into batches of up to 100 texts to respect API limits.
+        Uses content-addressed SQLite cache to avoid redundant API calls on repeated runs,
+        and splits uncached inputs into batches of up to 100 texts.
         """
         if not texts:
             return []
 
-        all_vectors: list[list[float]] = []
+        cached_map: dict[int, list[float]] = (
+            get_cached_embeddings(self._model, self._dimension, task_type, texts)
+            if self._use_cache
+            else {}
+        )
+        missing_indices = [idx for idx in range(len(texts)) if idx not in cached_map]
+        if cached_map:
+            logger.debug(
+                "Embedding cache hit %d/%d chunk(s) for task_type=%s",
+                len(cached_map),
+                len(texts),
+                task_type,
+            )
 
-        for i in range(0, len(texts), _MAX_BATCH_SIZE):
-            batch = texts[i : i + _MAX_BATCH_SIZE]
-            resp = await asyncio.to_thread(self._call_embed_sync, batch, task_type)
-            if not resp.embeddings:
-                raise RuntimeError(f"Embedding API returned no embeddings for batch of size {len(batch)}")
+        if missing_indices:
+            missing_texts = [texts[idx] for idx in missing_indices]
+            computed_vectors: list[list[float]] = []
 
-            for emb in resp.embeddings:
-                values = emb.values or []
-                if len(values) != self._dimension:
-                    raise ValueError(
-                        f"Expected embedding dimensionality {self._dimension}, got {len(values)}"
+            for i in range(0, len(missing_texts), _MAX_BATCH_SIZE):
+                batch = missing_texts[i : i + _MAX_BATCH_SIZE]
+                resp = await asyncio.to_thread(self._call_embed_sync, batch, task_type)
+                if not resp.embeddings:
+                    raise RuntimeError(
+                        f"Embedding API returned no embeddings for batch of size {len(batch)}"
                     )
-                all_vectors.append(values)
 
-        return all_vectors
+                for emb in resp.embeddings:
+                    values = emb.values or []
+                    if len(values) != self._dimension:
+                        raise ValueError(
+                            f"Expected embedding dimensionality {self._dimension}, got {len(values)}"
+                        )
+                    computed_vectors.append(values)
+
+                # Gentle pacing on live API calls to respect Free Tier 30k embed TPM limit
+                if self._client is not None and self._use_cache and len(batch) >= 4:
+                    await asyncio.sleep(1.5)
+
+            if self._use_cache:
+                set_cached_embeddings(
+                    self._model,
+                    self._dimension,
+                    task_type,
+                    missing_texts,
+                    computed_vectors,
+                )
+
+            for idx, vec in zip(missing_indices, computed_vectors, strict=True):
+                cached_map[idx] = vec
+
+        return [cached_map[idx] for idx in range(len(texts))]
 
     async def embed_single(
         self,
         text: str,
         task_type: str = "RETRIEVAL_QUERY",
     ) -> list[float]:
-        """Generate embedding vector for a single search query string."""
+        """Generate embedding vector for a single search query string (with SQLite cache)."""
         if not text.strip():
             raise ValueError("Cannot embed an empty query text")
+
+        if self._use_cache:
+            cached = get_cached_embeddings(self._model, self._dimension, task_type, [text])
+            if 0 in cached:
+                return cached[0]
 
         resp = await asyncio.to_thread(self._call_embed_sync, text, task_type)
         if not resp.embeddings or not resp.embeddings[0].values:
@@ -131,6 +175,8 @@ class EmbeddingService:
             raise ValueError(
                 f"Expected embedding dimensionality {self._dimension}, got {len(values)}"
             )
+        if self._use_cache:
+            set_cached_embeddings(self._model, self._dimension, task_type, [text], [values])
         return values
 
 

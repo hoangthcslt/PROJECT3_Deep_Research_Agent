@@ -11,23 +11,44 @@ Spec compliance:
 """
 
 import logging
+from pathlib import Path
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 
 from app.graph.state import DeepResearchState
-from app.guardrails.content_safety import check_content_safety
+from app.guardrails.content_safety import check_content_safety, sanitize_external_data
 from app.models.budget import SessionBudget, resolve_session_budget
 from app.models.schemas import ResearchSubQuestion
-from app.prompts.planner_v1 import (
+from app.prompts.planner_v2 import (
     PLANNER_SYSTEM_PROMPT,
     PlannerResult,
     build_planner_prompt,
 )
 from app.services.llm_service import LLMService
 from app.services.llm_service import llm_service as default_llm_service
+from app.tools.parse_pdf import parse_pdf
 
 logger = logging.getLogger(__name__)
+
+
+def _extract_uploaded_pdf_preview(file_paths: list[str], max_chars_per_pdf: int = 1200) -> str | None:
+    """Read a short sanitized preview (title/abstract/headings) of attached PDFs so Planner can anchor SOTA queries."""
+    if not file_paths:
+        return None
+    snippets: list[str] = []
+    for raw_path in file_paths[:2]:
+        path = Path(raw_path)
+        if not path.is_file():
+            continue
+        try:
+            parsed = parse_pdf(str(path))
+            if parsed.full_text:
+                cleaned = sanitize_external_data(parsed.full_text[:max_chars_per_pdf])
+                snippets.append(f"[Attached PDF: {path.name}]\n{cleaned}")
+        except Exception as exc:
+            logger.warning("⚠️ Planner: Could not preview attached PDF %s: %s", raw_path, exc)
+    return "\n\n".join(snippets) if snippets else None
 
 
 async def planner_node(
@@ -57,7 +78,13 @@ async def planner_node(
 
     active_budget = resolve_session_budget(state, config, budget)
     service = llm or default_llm_service
-    user_prompt = build_planner_prompt(research_question=question, year_range=year_range)
+    uploaded_files = list(state.get("user_uploaded_files") or [])
+    pdf_context = _extract_uploaded_pdf_preview(uploaded_files)
+    user_prompt = build_planner_prompt(
+        research_question=question,
+        year_range=year_range,
+        context_notes=pdf_context,
+    )
 
     try:
         active_budget.check_hard_limits()

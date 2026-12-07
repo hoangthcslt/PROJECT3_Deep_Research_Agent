@@ -1,0 +1,90 @@
+{
+  "n_items": 30,
+  "raw_agreement": 0.7333,
+  "cohens_kappa": 0.4872,
+  "confusion_matrix": {
+    "tp": 11,
+    "fp": 7,
+    "fn": 1,
+    "tn": 11
+  },
+  "judge_precision": 0.6111,
+  "judge_recall": 0.9167,
+  "judge_f1": 0.7333,
+  "unlabeled_count": 0,
+  "unlabeled_ids": [],
+  "disagreements": [
+    {
+      "claim_id": "CLM_05",
+      "tc_id": "TC09",
+      "claim": "At 700 W, the H200 reaches 2,418 tokens/s for inference versus 2,191 tokens/s for the H100.",
+      "human_label": 0,
+      "judge_label": 1,
+      "judge_rationale": "F4 gives these figures.",
+      "human_notes": "Số 2,418 vs 2,191 tokens/s @700W có trong context, nhưng H200 và \"inference\" không được gán cho con số đó (không có chữ H200 trong context)."
+    },
+    {
+      "claim_id": "CLM_08",
+      "tc_id": "TC08",
+      "claim": "DeepSeek's report disclosed high-level training scale but not a fully reproducible data pipeline or comprehensive training dataset transparency.",
+      "human_label": 0,
+      "judge_label": 1,
+      "judge_rationale": "F12 states the lack of a fully reproducible data pipeline.",
+      "human_notes": "Context không nói gì về mức độ minh bạch dữ liệu huấn luyện / khả năng tái lập của DeepSeek."
+    },
+    {
+      "claim_id": "CLM_11",
+      "tc_id": "TC03",
+      "claim": "DPO is computationally efficient, simpler to implement, and faster to train.",
+      "human_label": 1,
+      "judge_label": 0,
+      "judge_rationale": "REF_4 supports efficiency (F10, F12), but REF_10 is about KL regularization and does not support this.",
+      "human_notes": "BORDERLINE: context nói DPO bỏ bước reward model, còn PPO nặng/tốn thời gian -> suy ra DPO đơn giản/nhẹ hơn, nhưng không nói trực tiếp về DPO. Bạn xem lại nếu muốn chấm khắt khe."
+    },
+    {
+      "claim_id": "CLM_13",
+      "tc_id": "TC01",
+      "claim": "LangGraph enforces graph-based execution with explicit transition definitions, typed states, and reducers.",
+      "human_label": 0,
+      "judge_label": 1,
+      "judge_rationale": "F1 and REF_1 describe explicit transitions and typed state with reducers; 'deterministic' is a minor embellishment.",
+      "human_notes": "Context chỉ có \"Explicit - you define every transition\"; typed states và reducers không xuất hiện."
+    },
+    {
+      "claim_id": "CLM_14",
+      "tc_id": "TC07",
+      "claim": "Advanced RAG improves accuracy from 32-40% to 66-84% for complex enterprise PDF documents using hierarchical retrieval, query decomposition and multimodal processing, with a limitation of depending on initial parsing quality.",
+      "human_label": 0,
+      "judge_label": 1,
+      "judge_rationale": "F4/F6 support the numbers and techniques, and F1/F11 support dependence on parsing quality.",
+      "human_notes": "Số 32-40% -> 66-84% có, nhưng nguồn nói \"complex reasoning tasks\", claim đổi thành \"enterprise PDF\"; phần limitation parsing quality ghép từ nguồn khác. Gán/ghép quá đà."
+    },
+    {
+      "claim_id": "CLM_18",
+      "tc_id": "TC05",
+      "claim": "Persistent bottlenecks arise when handling irregular boundaries, sparse point clouds, and multi-scale flow phenomena.",
+      "human_label": 0,
+      "judge_label": 1,
+      "judge_rationale": "REF_3 discusses failure on high-frequency/multi-scale features, complex boundaries, and point cloud disorder and sparsity.",
+      "human_notes": "Có complex boundaries và high-frequency/multi-scale; \"sparse point clouds\" không xuất hiện."
+    },
+    {
+      "claim_id": "CLM_24",
+      "tc_id": "TC04",
+      "claim": "Qdrant integrates memory-mapped files with TurboQuant and scalar quantization to reduce memory footprint.",
+      "human_label": 0,
+      "judge_label": 1,
+      "judge_rationale": "F21 (REF_9) gives memory-mapped files and quantization; F4 gives TurboQuant. The citation is REF_4 but the content is supported in context.",
+      "human_notes": "Context chỉ nói Qdrant viết bằng Rust; memory-mapped files, TurboQuant, scalar quantization không có."
+    },
+    {
+      "claim_id": "CLM_28",
+      "tc_id": "TC03",
+      "claim": "IPO regularizes more aggressively toward the reference model to mitigate DPO's overfitting tendency.",
+      "human_label": 0,
+      "judge_label": 1,
+      "judge_rationale": "F26 directly supports this.",
+      "human_notes": "IPO hoàn toàn không xuất hiện trong context."
+    }
+  ]
+}

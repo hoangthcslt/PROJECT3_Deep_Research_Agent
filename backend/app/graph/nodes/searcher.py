@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 from app.config import settings
 from app.graph.state import DeepResearchState
 from app.models.schemas import AuthorInfo, SourceMetadata
+from app.tools.search_papers import ScholarRateLimitError
 from app.tools.search_papers import search_papers as default_search_papers
 from app.tools.search_web import search_web as default_search_web
 
@@ -64,6 +65,7 @@ async def searcher_node(
     *,
     search_papers_fn: Callable[..., Any] | None = None,
     search_web_fn: Callable[..., Any] | None = None,
+    enable_academic_web_fallback: bool | None = None,
 ) -> dict[str, Any]:
     """
     Executes search queries and collects candidate sources.
@@ -135,6 +137,41 @@ async def searcher_node(
 
     scholar_calls = 0
     tavily_calls = 0
+    fallback_calls = 0
+    allow_academic_fallback = (
+        enable_academic_web_fallback
+        if enable_academic_web_fallback is not None
+        else (search_papers_fn is None)
+    )
+
+    def _append_web_results(web_results: list[Any]) -> int:
+        nonlocal ref_counter
+        added = 0
+        for wr in web_results:
+            if wr.url and wr.url in existing_urls:
+                continue
+            ref_counter += 1
+            tier = _classify_tier(wr.url, "webpage")
+            src = SourceMetadata(
+                source_id=f"REF_{ref_counter}",
+                url=wr.url,
+                title=wr.title,
+                authors=[],
+                author_details=[],
+                year=None,
+                doi=None,
+                source_type="webpage",
+                content_snippet=wr.content_snippet,
+                tier=tier,
+                credibility_tier=tier,
+                citation_count=None,
+                approved=True,
+            )
+            new_sources.append(src)
+            if wr.url:
+                existing_urls.add(wr.url)
+            added += 1
+        return added
 
     for query_text, target_source, _qid in queries:
         try:
@@ -146,13 +183,25 @@ async def searcher_node(
                 scholar_calls += 1
                 year_range = state.get("year_range")
                 year_from, year_to = year_range if year_range else (None, None)
-                results = await paper_searcher(
-                    query=query_text,
-                    max_results=5,
-                    year_from=year_from,
-                    year_to=year_to,
-                )
-                for r in results:
+                academic_results: list[Any] = []
+                need_web_fallback = False
+
+                try:
+                    academic_results = await paper_searcher(
+                        query=query_text,
+                        max_results=5,
+                        year_from=year_from,
+                        year_to=year_to,
+                    )
+                    if not academic_results:
+                        need_web_fallback = True
+                except ScholarRateLimitError as rate_exc:
+                    err_msg = f"Search query '{query_text}' hit Semantic Scholar 429: {rate_exc}"
+                    logger.warning("⚠️ %s", err_msg)
+                    errors.append(err_msg)
+                    need_web_fallback = True
+
+                for r in academic_results:
                     if (r.url and r.url in existing_urls) or (r.doi and r.doi in existing_dois):
                         continue
 
@@ -178,39 +227,37 @@ async def searcher_node(
                     if r.doi:
                         existing_dois.add(r.doi)
 
+                # Graceful Tavily academic fallback when Semantic Scholar returns 429 or 0 results (W6-5)
+                if need_web_fallback and allow_academic_fallback and fallback_calls < 2:
+                    fallback_calls += 1
+                    fb_query = f"{query_text} paper arxiv"
+                    fb_results = await web_searcher(query=fb_query, max_results=4)
+                    added_fb = _append_web_results(fb_results)
+                    logger.info(
+                        "🔍 Searcher: Academic fallback via Tavily for '%s' -> %d new result(s)",
+                        query_text,
+                        added_fb,
+                    )
+                else:
+                    logger.info(
+                        "🔍 Searcher: '%s' (academic) -> %d results",
+                        query_text,
+                        len(academic_results),
+                    )
+
             else:  # "web"
                 if tavily_calls >= settings.max_tavily_calls:
                     logger.info("Soft cap reached for Tavily calls; skipping further calls")
                     continue
 
                 tavily_calls += 1
-                results = await web_searcher(query=query_text, max_results=5)
-                for wr in results:
-                    if wr.url and wr.url in existing_urls:
-                        continue
-
-                    ref_counter += 1
-                    tier = _classify_tier(wr.url, "webpage")
-                    src = SourceMetadata(
-                        source_id=f"REF_{ref_counter}",
-                        url=wr.url,
-                        title=wr.title,
-                        authors=[],
-                        author_details=[],
-                        year=None,
-                        doi=None,
-                        source_type="webpage",
-                        content_snippet=wr.content_snippet,
-                        tier=tier,
-                        credibility_tier=tier,
-                        citation_count=None,
-                        approved=True,
-                    )
-                    new_sources.append(src)
-                    if wr.url:
-                        existing_urls.add(wr.url)
-
-            logger.info(f"🔍 Searcher: '{query_text}' ({target_source}) -> {len(results)} results")
+                web_results = await web_searcher(query=query_text, max_results=5)
+                _append_web_results(web_results)
+                logger.info(
+                    "🔍 Searcher: '%s' (web) -> %d results",
+                    query_text,
+                    len(web_results),
+                )
 
         except Exception as exc:
             err_msg = f"Search query '{query_text}' failed: {str(exc)}"

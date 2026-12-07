@@ -90,8 +90,9 @@ class QdrantService:
         title: str = "",
         url: str | None = None,
         metadata: dict[str, Any] | None = None,
-        chunk_size: int = 1000,
+        chunk_size: int = 2400,
         chunk_overlap: int = 200,
+        max_chunks: int = 6,
     ) -> int:
         """
         Chunk document text, compute 768-dim embeddings, and upsert points into Qdrant.
@@ -99,7 +100,7 @@ class QdrantService:
             session_id, source_id, source_type, chunk_id, text, title, url
         Returns count of ingested chunks.
         """
-        chunks = self._chunk_text(content, chunk_size, chunk_overlap)
+        chunks = self._chunk_text(content, chunk_size, chunk_overlap)[:max_chunks]
         if not chunks:
             logger.warning("No chunks generated for source: %s", source_id)
             return 0

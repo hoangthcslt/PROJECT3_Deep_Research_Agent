@@ -214,10 +214,8 @@ async def reader_node(
             logger.error(f"❌ {err_msg}")
             errors.append(err_msg)
 
-    # ── 3. Read user-uploaded PDFs (skip already ingested paths on loop > 0) ──
+    # ── 3. Read user-uploaded PDFs (always prioritized over search soft-cap; skip already ingested paths on loop > 0) ──
     for idx, file_path in enumerate(uploaded_files, start=1):
-        if docs_processed >= settings.max_documents_to_read:
-            break
         if file_path in already_read_paths:
             continue
 

@@ -28,7 +28,7 @@ from app.guardrails.citation_guard import (
     verify_evidence_in_documents,
 )
 from app.models.budget import BudgetExhaustedError, SessionBudget, resolve_session_budget
-from app.prompts.synthesizer_v1 import (
+from app.prompts.synthesizer_v2 import (
     SYNTHESIZER_SYSTEM_PROMPT,
     build_synthesizer_prompt,
 )
@@ -70,11 +70,13 @@ async def synthesizer_node(
 
     active_budget = resolve_session_budget(state, config, budget)
     service = llm or default_llm_service
+    configurable = (config or {}).get("configurable") or {}
+    disable_citation_guard = bool(configurable.get("disable_citation_guard", False))
 
     # Step 1: Verify finding evidence against read documents when documents are available
     unverified_evidence_claims: list[str] = []
     grounded_findings = findings
-    if findings and documents:
+    if findings and documents and not disable_citation_guard:
         verified_map, unverified_evidence_claims = verify_evidence_in_documents(findings, documents)
         grounded_findings = [
             f for idx, f in enumerate(findings) if verified_map.get(f"finding_{idx}", False)
@@ -85,22 +87,29 @@ async def synthesizer_node(
                 len(unverified_evidence_claims),
             )
 
-    # Build sources catalog
+    # Build sources catalog strictly scoped to sources backing grounded findings
+    # (prevents LLM from misattributing claims to unread/unrelated candidate sources)
+    grounded_source_ids = {sid for f in grounded_findings for sid in f.source_ids}
+    catalog_sources = (
+        [s for s in sources if s.source_id in grounded_source_ids]
+        if grounded_source_ids
+        else sources
+    )
     sources_catalog_lines = [
         f"- [^{s.source_id}]: {', '.join(s.authors) if s.authors else 'Unknown'}, \"{s.title}\" "
         f"({s.year or 'n.d.'}), {s.doi or s.url or 'Uploaded PDF'}"
-        for s in sources
+        for s in catalog_sources
     ]
     sources_catalog = "\n".join(sources_catalog_lines)
 
-    # Build findings context
+    # Build findings context with explicit verbatim citation tag instructions per finding
     findings_blocks = []
     for idx, f in enumerate(grounded_findings, start=1):
-        sources_str = ", ".join([f"[^{sid}]" for sid in f.source_ids])
+        sources_str = "".join([f"[^{sid}]" for sid in f.source_ids])
         findings_blocks.append(
-            f"Finding {idx} ({sources_str}):\n"
-            f"  Claim: {f.claim}\n"
-            f"  Evidence: {f.evidence}\n"
+            f"Finding {idx} [EXACT CITATION TAGS TO USE: {sources_str}]:\n"
+            f"  Claim: {f.claim} {sources_str}\n"
+            f"  Evidence: {f.evidence} {sources_str}\n"
         )
     findings_context = "\n".join(findings_blocks)
 
@@ -111,6 +120,8 @@ async def synthesizer_node(
         user_feedback=user_feedback,
         rewrite_sections=rewrite_sections,
         previous_draft=previous_draft,
+        coverage_score=state.get("coverage_score"),
+        reflection_summary=state.get("reflection_summary"),
     )
 
     in_tokens_delta = 0
@@ -136,10 +147,14 @@ async def synthesizer_node(
             sources=sources,
             check_uncited=True,
         )
-        sanitized_report = audit_result.sanitized_report
+        if disable_citation_guard:
+            # Ablation mode (W6-4): keep raw report untouched while still recording audit metrics
+            sanitized_report = raw_report
+        else:
+            sanitized_report = audit_result.sanitized_report
 
         # Step 3: Repair (1 pass) or prune uncited factual sentences per Rule 1
-        if audit_result.uncited_claim_sentences and sources:
+        if not disable_citation_guard and audit_result.uncited_claim_sentences and sources:
             try:
                 active_budget.check_hard_limits()
                 uncited_list = "\n".join(f"- {s}" for s in audit_result.uncited_claim_sentences[:8])
@@ -173,7 +188,7 @@ async def synthesizer_node(
             except Exception as repair_exc:
                 logger.warning("⚠️ CitationGuard repair pass skipped due to error: %s", repair_exc)
 
-        if audit_result.uncited_claim_sentences:
+        if not disable_citation_guard and audit_result.uncited_claim_sentences:
             logger.warning(
                 "🛡️ CitationGuard: Pruning %d remaining uncited factual sentence(s)",
                 len(audit_result.uncited_claim_sentences),
@@ -185,9 +200,13 @@ async def synthesizer_node(
 
         # Step 4: Verify live links / DOIs for cited sources (when enabled or injected)
         should_verify_links = (
-            verify_links
-            if verify_links is not None
-            else (verify_links_fn is not None or settings.enable_live_citation_link_check)
+            False
+            if disable_citation_guard
+            else (
+                verify_links
+                if verify_links is not None
+                else (verify_links_fn is not None or settings.enable_live_citation_link_check)
+            )
         )
         link_status: dict[str, bool] = {}
         dead_link_source_ids: list[str] = []
@@ -211,17 +230,29 @@ async def synthesizer_node(
                         dead_link_source_ids,
                     )
 
-        total_cited = audit_result.total_citations
-        valid_after_links = max(0, audit_result.valid_citations_count - len(dead_link_source_ids))
+        total_cited_pre = audit_result.total_citations
+        valid_after_links_pre = max(0, audit_result.valid_citations_count - len(dead_link_source_ids))
+        pre_guard_validity_rate = (
+            round(valid_after_links_pre / total_cited_pre, 4)
+            if total_cited_pre > 0
+            else 1.0
+        )
+
+        # Post-guardrail citation validity on the actual emitted report
+        final_cited_ids = extract_inline_citations(sanitized_report)
+        valid_live_ids = {s.source_id for s in sources} - set(dead_link_source_ids)
+        final_valid_count = sum(1 for cid in final_cited_ids if cid in valid_live_ids)
         validity_rate = (
-            round(valid_after_links / total_cited, 4)
-            if total_cited > 0
+            round(final_valid_count / len(final_cited_ids), 4)
+            if final_cited_ids
             else 1.0
         )
 
         citation_audit_summary: dict[str, Any] = {
-            "total_citations": total_cited,
-            "valid_citations_count": valid_after_links,
+            "total_citations": len(final_cited_ids),
+            "valid_citations_count": final_valid_count,
+            "pre_guard_total_citations": total_cited_pre,
+            "pre_guard_citation_validity_rate": pre_guard_validity_rate,
             "hallucinated_source_ids": audit_result.hallucinated_source_ids,
             "dead_link_source_ids": dead_link_source_ids,
             "uncited_claim_sentences_pruned": len(audit_result.uncited_claim_sentences),
@@ -229,17 +260,17 @@ async def synthesizer_node(
             "link_status": link_status,
             "citation_validity_rate": validity_rate,
             "is_valid": (
-                audit_result.is_valid
-                and not dead_link_source_ids
+                validity_rate >= 1.0
                 and not audit_result.uncited_claim_sentences
             ),
         }
 
         logger.info(
-            "📝 Synthesizer: Generated report (%d chars, %d valid citations, %d hallucinated pruned, "
+            "📝 Synthesizer: Generated report (%d chars, %d/%d final valid citations, %d hallucinated pruned, "
             "%d dead links stripped, %d uncited pruned)",
             len(sanitized_report),
-            valid_after_links,
+            final_valid_count,
+            len(final_cited_ids),
             len(audit_result.hallucinated_source_ids),
             len(dead_link_source_ids),
             len(audit_result.uncited_claim_sentences),

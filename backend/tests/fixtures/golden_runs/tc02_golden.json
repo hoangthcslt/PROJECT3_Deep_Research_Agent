@@ -1,0 +1,979 @@
+{
+  "tc_id": "TC02",
+  "category": "Easy / Vietnamese / Academic",
+  "language": "vi",
+  "query": "Tổng quan về cơ chế Attention và kiến trúc Transformer trong xử lý ngôn ngữ tự nhiên.",
+  "depth": "standard",
+  "is_adversarial_zero_data": false,
+  "success_criteria": "Cites foundational Transformer paper (Vaswani et al. 2017) and accurately explains Q, K, V attention.",
+  "run_index": 1,
+  "mode": "full",
+  "session_id": "bench_full_tc02_r1_d010b8",
+  "agent_provider": "gemini",
+  "agent_model": "gemini-2.5-flash",
+  "status": "COMPLETED",
+  "started_at": "2026-12-04T03:27:38.623934+00:00",
+  "finished_at": "2026-12-04T03:30:24.239891+00:00",
+  "latency_seconds": 165.61,
+  "loop_count": 2,
+  "max_loops": 2,
+  "coverage_score": 0.82,
+  "sub_question_scores": {
+    "sq_1": 0.9,
+    "sq_2": 0.8,
+    "sq_3": 0.8,
+    "sq_4": 0.8
+  },
+  "tokens_used": 43877,
+  "input_tokens": 31244,
+  "output_tokens": 12633,
+  "estimated_cost_usd": 0.040956,
+  "sources_count": 22,
+  "documents_count": 16,
+  "findings_count": 20,
+  "source_diversity": {
+    "total_sources": 22,
+    "by_type": {
+      "paper": 12,
+      "webpage": 10
+    },
+    "unique_domains": 10,
+    "max_domain_share": 0.5455,
+    "passes_diversity_rule": true
+  },
+  "citation_audit": {
+    "total_citations": 6,
+    "valid_citations_count": 6,
+    "pre_guard_total_citations": 9,
+    "pre_guard_citation_validity_rate": 0.6667,
+    "hallucinated_source_ids": [],
+    "dead_link_source_ids": [
+      "REF_2",
+      "REF_5",
+      "REF_8"
+    ],
+    "uncited_claim_sentences_pruned": 1,
+    "unverified_evidence_count": 0,
+    "link_status": {
+      "REF_2": false,
+      "REF_5": false,
+      "REF_6": true,
+      "REF_8": false,
+      "REF_11": true,
+      "REF_13": true,
+      "REF_14": true,
+      "REF_15": true,
+      "REF_16": true
+    },
+    "citation_validity_rate": 1.0,
+    "is_valid": false
+  },
+  "hitl_interrupts_seen": [
+    "WAITING_PLAN_APPROVAL",
+    "WAITING_SOURCE_CURATION",
+    "WAITING_SOURCE_CURATION",
+    "WAITING_REPORT_APPROVAL"
+  ],
+  "research_plan": [
+    {
+      "id": "sq_1",
+      "question": "Transformer architecture self-attention mechanism scaled dot-product formulation",
+      "target_source": "academic",
+      "status": "pending"
+    },
+    {
+      "id": "sq_2",
+      "question": "Transformer multi-head attention variants efficiency improvements SOTA benchmarks",
+      "target_source": "web",
+      "status": "pending"
+    },
+    {
+      "id": "sq_3",
+      "question": "Transformer encoder decoder models BERT GPT T5 comparative performance",
+      "target_source": "academic",
+      "status": "pending"
+    },
+    {
+      "id": "sq_4",
+      "question": "Transformer attention complexity bottleneck long context memory scaling limitations",
+      "target_source": "web",
+      "status": "pending"
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "REF_1",
+      "url": "https://www.semanticscholar.org/paper/1b42b682a1a64b6f65df15e508dcc25895690f00",
+      "title": "A Hybrid Transformer Architecture with a Quantized Self-Attention Mechanism Applied to Molecular Generation",
+      "authors": [
+        "Anthony M. Smaldone",
+        "Shee Yu",
+        "Gregory W. Kyro",
+        "Marwa H. Farag",
+        "Zohim Chandani",
+        "E. Kyoseva",
+        "V. Batista"
+      ],
+      "author_details": [
+        {
+          "author_id": "2218503583",
+          "name": "Anthony M. Smaldone"
+        },
+        {
+          "author_id": "2460217697",
+          "name": "Shee Yu"
+        },
+        {
+          "author_id": "2138199595",
+          "name": "Gregory W. Kyro"
+        },
+        {
+          "author_id": "2322505039",
+          "name": "Marwa H. Farag"
+        },
+        {
+          "author_id": "2326841690",
+          "name": "Zohim Chandani"
+        },
+        {
+          "author_id": "48735809",
+          "name": "E. Kyoseva"
+        },
+        {
+          "author_id": "2114268342",
+          "name": "V. Batista"
+        }
+      ],
+      "year": 2025,
+      "doi": "10.1021/acs.jctc.5c00331",
+      "source_type": "paper",
+      "content_snippet": "The success of the self-attention mechanism in classical machine learning models has inspired the development of quantum analogs aimed at reducing computational overhead. Self-attention integrates learnable query and key matrices to calculate attention scores between all pairs of tokens in a sequence. These scores are then multiplied by a learnable value matrix to obtain the output self-attention matrix, enabling the model to effectively capture long-range dependencies within the input sequence. Here, we propose a hybrid quantum-classical self-attention mechanism as part of a transformer decoder, the architecture underlying large language models (LLMs). To demonstrate its utility in chemistry, we train this model on the QM9 dataset for conditional generation, using SMILES strings as input, each labeled with a set of physicochemical properties that serve as conditions during inference. Our theoretical analysis shows that the time complexity of the query-key dot product is reduced from 𝒪n2d in a classical model to 𝒪n2logd in our quantum model, where n and d represent the sequence length and embedding dimension, respectively. We perform simulations using NVIDIA’s CUDA-Q platform, which is designed for efficient GPU scalability. This work provides a promising avenue for quantum-enhanced natural language processing (NLP).",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 26,
+      "approved": true
+    },
+    {
+      "source_id": "REF_2",
+      "url": "https://www.semanticscholar.org/paper/c26a96b8dace43bbad59642fac81f70505c50b44",
+      "title": "Learnable Multi-Scale Wavelet Transformer: A Novel Alternative to Self-Attention",
+      "authors": [
+        "Andrew Kiruluta",
+        "Priscilla Burity",
+        "Samantha Williams"
+      ],
+      "author_details": [
+        {
+          "author_id": "2316431606",
+          "name": "Andrew Kiruluta"
+        },
+        {
+          "author_id": "2345825545",
+          "name": "Priscilla Burity"
+        },
+        {
+          "author_id": "2355411365",
+          "name": "Samantha Williams"
+        }
+      ],
+      "year": 2025,
+      "doi": "10.48550/arXiv.2504.08801",
+      "source_type": "paper",
+      "content_snippet": "Transformer architectures, underpinned by the self-attention mechanism, have achieved state-of-the-art results across numerous natural language processing (NLP) tasks by effectively modeling long-range dependencies. However, the computational complexity of self-attention, scaling quadratically with input sequence length, presents significant challenges for processing very long sequences or operating under resource constraints. This paper introduces the Learnable Multi-Scale Wavelet Transformer (LMWT), a novel architecture that replaces the standard dot-product self-attention with a learnable multi-scale Haar wavelet transform module. Leveraging the intrinsic multi-resolution properties of wavelets, the LMWT efficiently captures both local details and global context. Crucially, the parameters of the wavelet transform, including scale-specific coefficients, are learned end-to-end during training, allowing the model to adapt its decomposition strategy to the data and task. We present the detailed mathematical formulation of the learnable Haar wavelet module and its integration into the transformer framework, supplemented by an architectural diagram. We conduct a comprehensive experimental evaluation on a standard machine translation benchmark (WMT16 En-De), comparing the LMWT against a baseline self-attention transformer using metrics like BLEU score, perplexity, and token accuracy. Furthermore, we analyze the computational complexity, highlighting the linear scaling of our approach, discuss its novelty in the context of related work, and explore the interpretability offered by visualizing the learned Haar coefficients. Our results indicate that the LMWT achieves competitive performance while offering substantial computational advantages, positioning it as a promising and novel alternative for efficient sequence modeling.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 9,
+      "approved": true
+    },
+    {
+      "source_id": "REF_3",
+      "url": "https://www.semanticscholar.org/paper/c4aa0b845a9dec5f0a56fb74a5897b613312a9f3",
+      "title": "Implementing and Optimizing the Scaled Dot-Product Attention on Streaming Dataflow",
+      "authors": [
+        "Gina Sohn",
+        "Nathan Zhang",
+        "K. Olukotun"
+      ],
+      "author_details": [
+        {
+          "author_id": "2298272678",
+          "name": "Gina Sohn"
+        },
+        {
+          "author_id": "2153284251",
+          "name": "Nathan Zhang"
+        },
+        {
+          "author_id": "1746638",
+          "name": "K. Olukotun"
+        }
+      ],
+      "year": 2024,
+      "doi": "10.48550/arXiv.2404.16629",
+      "source_type": "paper",
+      "content_snippet": "Transformer models serve as the backbone of many state-ofthe-art language models, and most use the scaled dot-product attention (SDPA) mechanism to capture relationships between tokens. However, the straightforward implementation of SDPA has quadratic compute and memory complexity with respect to the sequence length. On processor architectures such as GPUs and TPUs, there is a robust body of prior work. However, little work has been performed on non-processor architectures.In this work, we show how the architecture and execution model of Streaming Dataflow Accelerators can help tackle this challenge. We first define abstract hardware that adopts a streaming execution model, and we implement a cycle-accurate simulator of the abstract hardware using the Dataflow Abstract Machine simulation framework. Second, we implement the naive SDPA algorithm on this abstract hardware and show it requires linear (O(N)) intermediate memory. Third, we then modify the naive algorithm, taking inspiration from prior processor-oriented works, by reordering the multiplication and division operations. Finally, we map the modified algorithm to abstract hardware, and confirm that the implementation computes SDPA at full throughput while only using a constant amount (O(1)) of intermediate memory.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 10,
+      "approved": true
+    },
+    {
+      "source_id": "REF_4",
+      "url": "https://www.semanticscholar.org/paper/76e99209444e51865cffdb23b3ca6a803d3b3feb",
+      "title": "Rethinking Spiking Self-Attention Mechanism: Implementing α-XNOR Similarity Calculation in Spiking Transformers",
+      "authors": [
+        "Yi-Chen Xiao",
+        "Shuai Wang",
+        "De-Hao Zhang",
+        "Wen-Jie Wei",
+        "Yimeng Shan",
+        "Xiao-Li Liu",
+        "Yulin Jiang",
+        "Ma-Lu Zhang"
+      ],
+      "author_details": [
+        {
+          "author_id": "2300044485",
+          "name": "Yi-Chen Xiao"
+        },
+        {
+          "author_id": "2307587283",
+          "name": "Shuai Wang"
+        },
+        {
+          "author_id": "2307880318",
+          "name": "De-Hao Zhang"
+        },
+        {
+          "author_id": "2279768539",
+          "name": "Wen-Jie Wei"
+        },
+        {
+          "author_id": "2266390800",
+          "name": "Yimeng Shan"
+        },
+        {
+          "author_id": "2360260290",
+          "name": "Xiao-Li Liu"
+        },
+        {
+          "author_id": "2371145860",
+          "name": "Yulin Jiang"
+        },
+        {
+          "author_id": "2310394950",
+          "name": "Ma-Lu Zhang"
+        }
+      ],
+      "year": 2025,
+      "doi": "10.1109/CVPR52734.2025.00512",
+      "source_type": "paper",
+      "content_snippet": "Transformers significantly raise the performance limits across various tasks, spurring research into integrating them into spiking neural networks. However, a notable performance gap remains between existing spiking Transformers and their artificial neural network counterparts. Here, we first analyze the cause of this gap and attribute it to the dot product’s ineffectiveness in measuring similarity between spiking queries and keys, due to numerous non-spiking events. To address this, we propose a novel α-XNOR similarity measure tailored for spike trains. It redefines the correlation between non-spike pairs as a specific value α, effectively overcoming the limitations of dot-product similarity. Furthermore, considering the sparse nature of spike trains where spikes carry more information than non-spikes, the α-XNOR similarity correspondingly highlights the distinct importance of spikes over non-spikes. Extensive experiments demonstrate that α-XNOR similarity significantly improves performance across different spiking Transformer architectures on various static and neuromorphic datasets, further revealing the potential of spiking Transformers.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 25,
+      "approved": true
+    },
+    {
+      "source_id": "REF_5",
+      "url": "https://www.semanticscholar.org/paper/0430f7e17a51c43bd90822751ab32fb3fd542bd6",
+      "title": "Symmetric Dot-Product Attention for Efficient Training of BERT Language Models",
+      "authors": [
+        "M. Courtois",
+        "Malte Ostendorff",
+        "Leonhard Hennig",
+        "Georg Rehm"
+      ],
+      "author_details": [
+        {
+          "author_id": "47882289",
+          "name": "M. Courtois"
+        },
+        {
+          "author_id": "2123349725",
+          "name": "Malte Ostendorff"
+        },
+        {
+          "author_id": "2305612597",
+          "name": "Leonhard Hennig"
+        },
+        {
+          "author_id": "77903998",
+          "name": "Georg Rehm"
+        }
+      ],
+      "year": 2024,
+      "doi": "10.48550/arXiv.2406.06366",
+      "source_type": "paper",
+      "content_snippet": "Initially introduced as a machine translation model, the Transformer architecture has now become the foundation for modern deep learning architecture, with applications in a wide range of fields, from computer vision to natural language processing. Nowadays, to tackle increasingly more complex tasks, Transformer-based models are stretched to enormous sizes, requiring increasingly larger training datasets, and unsustainable amount of compute resources. The ubiquitous nature of the Transformer and its core component, the attention mechanism, are thus prime targets for efficiency research. In this work, we propose an alternative compatibility function for the self-attention mechanism introduced by the Transformer architecture. This compatibility function exploits an overlap in the learned representation of the traditional scaled dot-product attention, leading to a symmetric with pairwise coefficient dot-product attention. When applied to the pre-training of BERT-like models, this new symmetric attention mechanism reaches a score of 79.36 on the GLUE benchmark against 78.74 for the traditional implementation, leads to a reduction of 6% in the number of trainable parameters, and reduces the number of training steps required before convergence by half.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 13,
+      "approved": true
+    },
+    {
+      "source_id": "REF_6",
+      "url": "https://www.mdpi.com/2504-4990/6/4/126",
+      "title": "Diversifying Multi-Head Attention in the Transformer Model",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "The average architecture variants present a perspective on the efficiency-performance spectrum. Average-16, with a 0.06% parameter reduction (354,588,672), performs comparably to the baseline in most metrics. However, the eight-head version, despite a 0.30% parameter reduction (353,761,280), showcases the fastest training and inference times of 7.8 days (8.2% faster than baseline) and 36 ms (12.2% faster), respectively. This comes at the cost of 1.2% higher perplexity (9.98) compared to the baseline, illustrating a case where the computational efficiency is prioritized over the raw performance. [...] Table 5shows DEACON’s performance on the question answering task with the SQuAD v1.1 dataset. For each variant, we report the training loss, Exact Match (EM) and F1 score metrics. As shown in the table, Direct-8 achieves the best performance across all metrics. It reduces the training loss to 2.812 and improves the EM to 68.73% and the F1 score to 78.21%. These improvements, while not dramatic compared to the baseline Transformer, still demonstrate that the diversified attention heads can collectively represent a broader spectrum of linguistic information for question answering. When pruned to three heads, the Direct-3 Transformer maintains performance close to the baseline, with ∼4.5% fewer parameters. It achieves an EM of 67.65% and an F1 score of 77.18%, showing only a slight decrease [...] Table 6.Experimental results on the subsampled SlimPajama dataset (language modeling) using 8 H100 GPUs.\n\nDecreasing the direct architecture to eight heads (Direct-8) demonstrates a balance between efficiency and performance. With a 0.22% reduction in parameters (354,023,424), it achieves perplexity of 9.57, only 1.7% higher than its 16-head counterpart and still 2.9% better than the baseline. Notably, it reduces the training time by 5.9% (8.0 days) and the inference time by 9.8% (37 ms) compared to the baseline, demonstrating DEACON’s capability to create more streamlined models with minimal performance degradation.",
+      "tier": 3,
+      "credibility_tier": 3,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_7",
+      "url": "https://www.slideshare.net/slideshow/multi-head-transformers-unlocking-the-power-of-attention-pptx/274805429",
+      "title": "Multi-Head-Transformers-Unlocking-the-Power-of-Attention.pptx",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "integrate diverse data modalities.\n \n![Performance Gains and Benchmarks\nTransformer Efficiency\nMulti-head attention allows\ntransformers to outperform previous\nstate-of-the-art models on a wide\nrange of tasks and benchmarks.\nScalable Performance\nAs the model and dataset size\nincrease, the advantages of multi-\nhead transformers become more\npronounced.\nVersatility\nT [...] Transformer Efficiency\nMulti-head attention allows\ntransformers to outperform previous\nstate-of-the-art models on a wide\nrange of tasks and benchmarks.\nScalable Performance\nAs the model and dataset size\nincrease, the advantages of multi-\nhead transformers become more\npronounced.\nVersatility\nThe multi-faceted attention\nmechanism enables transformers to\nexcel in diverse domains, from natural\nlanguage to computer vision.\n \nPractical Considerations and\nFuture Directions\nModel Complexity Despite their powerful\nperformance, multi-head\ntransformers can be\ncomputationally intensive, requiring\ncareful optimization and resource\nmanagement.\nInterpretability Ongoing research aims to improve\nthe interpretability of multi-head\nattention, providing better insights\ninto the model's decision-making [...] multi-head transformers can\nachieve lower latency\ncompared to sequential\narchitectures.\nIncreased Throughput\nThe ability to process multiple attention heads simultaneously\nleads to significant throughput improvements, especially for large-\nscale applications.\n \nApplications of Multi-Head Transformers\nNatural Language Processing\nMulti-head transformers excel at\ntasks like language modeling,\nmachine translation, and text\ngeneration.\nComputer Vision\nTransformers with multi-head\nattention have shown remarkable\nperformance in image recognition\nand generation.\nMultimodal Learning\nThe flexible attention mechanism\nallows multi-head transformers to\nintegrate diverse data modalities.\n \nPerformance Gains and Benchmarks\nTransformer Efficiency\nMulti-head attention allows",
+      "tier": 3,
+      "credibility_tier": 3,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_8",
+      "url": "https://testing-intranet.capito.eu/attention-mechanisms",
+      "title": "How Multi-Head vs Single-Head Attention Performance Comparison Shapes Modern AI Efficiency",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "The shift from single-head to multi-head wasn’t merely an incremental improvement; it was a paradigm shift in how models process information. Early transformer variants, such as BERT and GPT-2, relied heavily on multi-head attention to achieve state-of-the-art results, but the computational cost became a bottleneck as models scaled. This led to hybrid approaches—such as Linformer and Performer—which sought to approximate multi-head attention’s benefits with reduced complexity. Meanwhile, single-head attention persisted in lightweight models or scenarios where interpretability was prioritized over performance. The evolution of these mechanisms reflects a broader trend in AI: the tension between computational efficiency and representational power.\n\n### Core Mechanisms: How It Works [...] ## Comparative Analysis\n\n| Metric | Multi-Head Attention | Single-Head Attention |\n --- \n| Computational Complexity | O(H n² d), where H = number of heads, n = sequence length, d = dimension | O(n² d) |\n| Memory Usage | Higher (stores H sets of Q, K, V matrices) | Lower (single set of matrices) |\n| Performance on Benchmarks | Superior in complex tasks (e.g., BLEU score in translation, F1 in NER) | Comparable in simple tasks (e.g., sentiment analysis with short texts) |\n| Latency | Higher due to parallel operations | Lower (single attention pass) |\n\n## Future Trends and Innovations [...] The origins of attention mechanisms trace back to the early 2010s, when researchers sought to mitigate the limitations of recurrent neural networks (RNNs) in handling sequential data. Early implementations, such as Bahdanau et al.’s 2014 work on Neural Machine Translation by Jointly Learning to Align and Translate, introduced additive attention as a way to dynamically weigh input sequences. These single-head variants were effective but struggled with scalability as sequence lengths grew, leading to the development of scaled dot-product attention in 2017. The breakthrough came when Vaswani et al. proposed multi-head attention, which not only improved performance on benchmark tasks like machine translation but also laid the groundwork for the transformer architecture’s dominance in NLP.",
+      "tier": 3,
+      "credibility_tier": 3,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_9",
+      "url": "https://arxiv.org/html/2405.08553v2",
+      "title": "Improving Transformers with Dynamically Composable Multi-Head Attention",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "Tradeoffs We explore two performance-efficiency tradeoffs that can further improve the efficiency of DCMHA: 1) increasing the ratio of local:global attention layers and 2) only using query-wise composition. We train two models across scales (DCFormer++ 405M and DCPythia-6.9B) with different configs to quantify their impact on performance by measuring Pile validation ppl as shown in Table 10. For DCPythia-6.9B, we train only 13K steps to save compute cost. We use Transformer++/DCFormer++ 6.9B in Table 6 to study the impact on training and inference efficiency. For inference speed we compare DCFormer++6.9B with two Transformer++6.9B baselines: one with all global attn and one with the same local:global attn ratio as DCFormer++. It can be observed from the table that increasing the [...] It can be observed from the table that increasing the local:global attn ratio from 1:1 to 7:1 improves training and inference efficiency without hurting performance. Only using query-wise composition also improves efficiency while slight degrading performance. The two approaches can also be combined, offering a spectrum of trade-offs. Specifically, combining 3:1 local:global attn with query-wise composition increases DCFormer++ 6.9B’s training throughput ratio from 83.1% to 92.5%, increases inference speed ratio from 94.5%/88.7% to 103.3%/93.5%, while the ppl is slightly worse than the default DCFormer but still significantly better than the Transformer baseline.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_10",
+      "url": "https://openreview.net/pdf/2cfaee239f93da55acbd0ef23c2b44f9ac212b23.pdf",
+      "title": "[PDF] MOH: MULTI-HEAD ATTENTION AS MIXTURE-OF - OpenReview",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "Furthermore, we demonstrate that pre-trained multi-head attention models, such as LLaMA3-8B (Dubey et al., 2024), can be further continue-tuned into our MoH models. Specifically, us-ing only about 3% (400B tokens) of the original LLaMA3 pre-training data for continue-tuning, MoH-LLaMA3-8B achieves an average accuracy of 64.0% across 14 benchmarks, outperforming LLaMA3-8B by 2.4% by utilizing only 75% of the attention heads. These results show that MoH is a promising alternative to vanilla multi-head attention, laying a solid foundation for developing advanced and efficient attention-based models. The main contributions are summarized as follows: • We propose a dynamic attention-head routing mechanism that allows each token to adaptively select the appropriate attention heads, enhancing [...] Extensive experiments on ViT, DiT, and LLMs demonstrate that MoH outperforms multi-head attention by using only 50%∼90% of the attention heads. Moreover, we demonstrate that pre-trained multi-head attention models, such as LLaMA3-8B, can be further continue-tuned into our MoH models. Notably, MoH-LLaMA3-8B achieves an average accuracy of 64.0% across 14 benchmarks, outperforming LLaMA3-8B by 2.4% by utilizing only 75% of the attention heads. We believe the proposed MoH is a promising alternative to multi-head attention and provides a strong foundation for developing advanced and efficient attention-based models.\nThe code and pre-train weights will be made available upon publication. [...] forgetting in Chinese and math tasks. Overall, as shown in Tab. E, MoH-LLaMA3-8B achieves an average accuracy of 64.8% across 14 benchmarks, outperforming LLaMA3-8B-stage1 by utilizing only 75% of the attention heads.\nEffect of the Activated Head Ratio.\nAs shown in Tab. F, activating more attention heads generally leads to improved model performance. These results are intuitive, as activating more attention heads equates to utilizing more parameters and performing additional computations on the input.\nTable F: Ablation study on the impact of the activated head ratio. All results are from MoH-ViT-S, by using a training budget of 100 epochs.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_11",
+      "url": "https://www.semanticscholar.org/paper/f5e71b2f6d5ac644c45d6186cef2a79f0b383de2",
+      "title": "Revolutionising Translation Technology: A Comparative Study of Variant Transformer Models - BERT, GPT, and T5",
+      "authors": [
+        "Zaki Muhammad Zayyanu"
+      ],
+      "author_details": [
+        {
+          "author_id": "2312154897",
+          "name": "Zaki Muhammad Zayyanu"
+        }
+      ],
+      "year": 2024,
+      "doi": "10.5121/cseij.2024.14302",
+      "source_type": "paper",
+      "content_snippet": "Recently, transformer-based models have reshaped the landscape of Natural Language Processing (NLP), particularly in the domain of Machine Translation (MT). this study explores three revolutionary transformer models: Bidirectional Encoder Representations from Transformers (BERT), Generative Pretrained Transformer (GPT), and Text-to-Text Transfer Transformer (T5). The study delves into their architecture, capabilities, and applications in the context of translation technology. The study begins by discussing the evolution of machine translation from rule-based to statistical machine translation and finally to transformer models. The models have distinct architectures and purposes which pushed the limits of MT and have been instrumental in revolutionising the field. The study found significant contributions of the models in the advancement of NLP tasks including translation technology. Using comparative approach, the study further elaborates on each model’s design and utility. BERT is strong in excelling in tasks requiring a deep understanding of the context. GPT is excellent for tasks such as text generation, translation and creative writing. While the strengths of T5 is text-to-text framework by simplifying the taskspecific architectures, making it easy to perform different NLP tasks. Recognising these models’ unique features allows translators to select the best one for particular translation tasks and adjust them for better accuracy, fluency, and cultural relevance in translations. The study concludes that the models bridge language barriers, improve cross-cultural communication and pave way for more accurate and natural translations in the future. The study also points out that language processing models are continually evolving but understanding BERT, GPT, and T5’s specific features is key for ongoing development in translation technology.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 41,
+      "approved": true
+    },
+    {
+      "source_id": "REF_12",
+      "url": "https://www.semanticscholar.org/paper/0c6cc67ed48030108411cd901deb291e403a1341",
+      "title": "Comparative Analysis of Pretrained Encoder-Decoder Transformer Models for Extreme Text Summarization",
+      "authors": [
+        "T. Rajyalakshmi",
+        "K. Kuppusamy"
+      ],
+      "author_details": [
+        {
+          "author_id": "2275972289",
+          "name": "T. Rajyalakshmi"
+        },
+        {
+          "author_id": "32795089",
+          "name": "K. Kuppusamy"
+        }
+      ],
+      "year": 2023,
+      "doi": "10.1109/ICACIC59454.2023.10435363",
+      "source_type": "paper",
+      "content_snippet": "Text summarization plays a pivotal role in condensing crucial information from huge volumes of text. This study investigates the utilization of pre-trained transformer models within the domain of text summarization, with a specific emphasis on extreme summarization. It delves into the effectiveness of two prominent models, text-to-text transfer transformers and bidirectional and auto-regressive transformers, when applied to the task of summarization, providing a comparative analysis of their capabilities. The experiments conducted in this study involve the utilization of the XSum and SciTLDR datasets. While fine-tuning T5 and BART on summarization tasks is a standard approach, we delve into the performance of these models without fine-tuning. Additionally, we explore the potential of other pretrained models, such as PREGASUS and distilBART, in generating concise and coherent summaries. This study contributes to the understanding of how pre-trained transformer models can be harnessed effectively for text summarization, especially in extreme summarization scenarios. The findings shed light on the performance, challenges, and potential of these models, opening avenues for further research in the field of automatic text summarization.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 4,
+      "approved": true
+    },
+    {
+      "source_id": "REF_13",
+      "url": "https://www.semanticscholar.org/paper/b4534eb5ec8d8512e15d3efd9e85941472e9657d",
+      "title": "Performance Analysis of Transformer Based Models for Automatic Short Answer Grading",
+      "authors": [
+        "Rupal Chaudhari"
+      ],
+      "author_details": [
+        {
+          "author_id": "2311758055",
+          "name": "Rupal Chaudhari"
+        }
+      ],
+      "year": 2025,
+      "doi": "10.52783/jisem.v10i51s.10392",
+      "source_type": "paper",
+      "content_snippet": "Automatic Short Answer Grading (ASAG) has gained increasing importance in educational technology, where accurate and scalable assessment solutions are needed. Recent advances in Natural Language Processing (NLP) have introduced powerful Transformer-based models, such as Bidirectional Encoder Representations from Transformers (BERT), Text-to-Text Transfer Transformer (T5), and Generative Pre-trained Transformer 3 (GPT-3), which have demonstrated state-of-the-art performance across various text-based tasks. This paper presents a comparative study of these three models in the context of ASAG, evaluating their effectiveness, accuracy, and efficiency. BERT’s bidirectional encoding, T5’s text-to-text framework, and GPT-3’s autoregressive generation are explored in depth to assess their ability to understand, grade, and generate feedback on short answers. We utilize standard ASAG datasets and multiple evaluation metrics, including accuracy, precision, recall, and F1-score, to measure their performance. The comparative analysis reveals that while all three models exhibit strong capabilities, they vary in handling complex language and ambiguous student responses, with trade-offs in computational cost and scalability. This study highlights the strengths and weaknesses of each model in ASAG and offers insights into their practical applications in educational settings. \nIntroduction: The automation of grading has become a focal point in modern education systems, driven by the increasing demand for scalable and efficient assessment solutions (Sahu & Bhowmick, 2015). With the proliferation of online learning platforms, digital classrooms, and remote education, the ability to automatically grade short-answer questions has gained significant importance (Gomaa & Fahmy, 2020). Automatic Short Answer Grading (ASAG) seeks to evaluate student responses by comparing them to model answers, often assessing the content’s correctness, relevance, and linguistic features—critical components for evaluating students’ understanding and knowledge retention (Busatta & Brancher, 2018). \nTraditional ASAG approaches typically employed rule-based systems, statistical models, and early machine learning algorithms that relied heavily on predefined keywords, templates, or handcrafted features (Tulu et al., 2021). While effective for straightforward, fact-based questions, these systems struggled to capture the complexity and variability of natural language, resulting in reduced grading accuracy—especially for creative or ambiguous responses (Sychev et al., 2019). Consequently, such methods often required significant manual intervention, limiting their scalability and applicability in dynamic educational settings (Muftah & Aziz, 2013). \nThe advent of deep learning, particularly in the field of Natural Language Processing (NLP), has marked a transformative shift in ASAG (Gaddipati et al., 2020). Neural network-based models have demonstrated a remarkable capacity to learn and generalize from large datasets, enabling a more nuanced understanding of language (Wang et al., 2019). This has led to the development of more robust ASAG systems capable of handling a broader spectrum of student responses, ranging from factual answers to complex explanations (Roy et al., 2016). \nA pivotal advancement in NLP is the introduction of the Transformer architecture, which has revolutionized how language models are designed and trained (Vaswani et al., 2017). Transformers excel in processing sequential data through self-attention mechanisms that capture long-range dependencies and contextual relationships within text. This architectural innovation has significantly enhanced performance across a variety of NLP tasks, such as machine translation, sentiment analysis, and question answering (Peters et al., 2018), making Transformer-based models particularly suitable for enhancing ASAG systems (Raffel et al., 2020). \nIn this paper, we focus on three  prominent Transformer-based models—BERT, T5, and GPT-3—each representing a distinct approach to language understanding and processing. These models have set new benchmarks across numerous NLP tasks, and their potential application in ASAG is substantial \nObjectives: The goal of this study is to conduct a comparative analysis of these three Transformer models—BERT, T5, and GPT-3—in the context of ASAG. We evaluate their performance on standard ASAG datasets using multiple evaluation metrics, such as accuracy, precision, recall, and F1-score. Additionally, we analyze the computational efficiency and scalability of these models to determine their practicality for deployment in large-scale educational environments. \nMethods: By providing a comprehensive comparison, this study seeks to shed light on the strengths and weaknesses of each model and their suitability for different types of ASAG tasks. Moreover, we aim to offer insights that can guide future research and development in this area, ultimately contributing to the creation of more effective and reliable automated grading systems. \nResults: The results of our comparative analysis of BERT, T5, and GPT-3 in the context of Automatic Short Answer Grading (ASAG) reveal important insights into the strengths and limitations of these Transformer models. This section discusses the implications of our findings, the practical considerations for deploying these models in educational settings, and identifies potential avenues for future research. \nConclusions: In conclusion, this study provides a comprehensive comparative analysis of BERT, T5, and GPT-3 for ASAG, highlighting their strengths, limitations, and practical considerations. The insights gained from this research contribute to the ongoing development and refinement of automated grading systems, with the potential to enhance educational assessment and support in diverse learning environments.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 3,
+      "approved": true
+    },
+    {
+      "source_id": "REF_14",
+      "url": "https://www.semanticscholar.org/paper/b849984a078892296baea342ea67b6e249529695",
+      "title": "Advancing Abstractive Bangla Text Summarization: A Deep Learning Approach Using Seq2seq Encoder- Decoder Model and T5 Transformer",
+      "authors": [
+        "S. M. Tasnimul Hasan",
+        "Md. Ashfaqur Rahman",
+        "Md Mahmudul Hasan",
+        "M. R. Hasan",
+        "M. Hoque"
+      ],
+      "author_details": [
+        {
+          "author_id": "2293524762",
+          "name": "S. M. Tasnimul Hasan"
+        },
+        {
+          "author_id": "2293417186",
+          "name": "Md. Ashfaqur Rahman"
+        },
+        {
+          "author_id": "2243291355",
+          "name": "Md Mahmudul Hasan"
+        },
+        {
+          "author_id": "2078330502",
+          "name": "M. R. Hasan"
+        },
+        {
+          "author_id": "40621662",
+          "name": "M. Hoque"
+        }
+      ],
+      "year": 2023,
+      "doi": "10.1109/STI59863.2023.10464712",
+      "source_type": "paper",
+      "content_snippet": "Text summarization plays a vital role in distilling essential information from large volumes of text. While significant progress has been made in English text summarization using deep learning techniques, the research on Bangla text summarization remains limited, with most existing methods relying on non-deep learning approaches. This study addresses the scarcity of abstractive Bangla text summarization methods by conducting a comprehensive analysis using two deep learning models: Sequence-to-sequence (se q2se q) encoder-decoder model and T5 transformer. Through evaluation using BERT and ROUGE scores on the AUST NLP Research dataset and standard BNLPC datasets, this study reveals the Seq2seq model's superior performance in generating coherent abstractive summaries. According to the investigation's findings, the average F1-score is 0.8551, with average precision and recall of 0.8527 and 0.8578, respectively, determined through BERT score evaluations.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 2,
+      "approved": true
+    },
+    {
+      "source_id": "REF_15",
+      "url": "https://www.semanticscholar.org/paper/e8ec5e1cad4f6ef1a9b951f8a8589e14c562c24b",
+      "title": "A Comparative Study of Transformer-based Models for Text Summarization of News Articles",
+      "authors": [
+        "Charles Munyao Muia",
+        "A. Oirere",
+        "R. Ndung'u"
+      ],
+      "author_details": [
+        {
+          "author_id": "2353188010",
+          "name": "Charles Munyao Muia"
+        },
+        {
+          "author_id": "70650642",
+          "name": "A. Oirere"
+        },
+        {
+          "author_id": "2345844221",
+          "name": "R. Ndung'u"
+        }
+      ],
+      "year": 2024,
+      "doi": "10.30534/ijatcse/2024/011322024",
+      "source_type": "paper",
+      "content_snippet": "Transformer-based models such as GPT, T5, BART, and PEGASUS have made substantial progress in text summarization, a sub-domain of natural language processing that entails extracting important information from lengthy texts. The main objective of this research was to conduct a comparative analysis of these four transformer-based models based on their performance in text summarization of news articles. In achieving this objective, the transformer models pre-trained on extensive datasets were fine-tuned on the CNN/DailyMail dataset using a low learning rate to preserve the learned representations. The T5 transformer records the highest scores of 35.12, 22.75, 32.82, and 28.59 in ROUGE-1, ROUGE-2, ROUGE-L, and ROUGE-Lsum respectively, surpassing GPT, BART, and PEGASUS across all ROUGE metrics. The findings deduced from this study establish the proficiency of encoder-decoder models such as T5 in summary generation. Furthermore, the findings also demonstrated that the fine-tuning process's effectiveness in pre-trained models is improved when the pre-training objective closely aligns with the downstream task.",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 14,
+      "approved": true
+    },
+    {
+      "source_id": "REF_16",
+      "url": "https://mbrenndoerfer.com/writing/attention-complexity-quadratic-scaling-memory-efficient-transformers",
+      "title": "Attention Complexity: Quadratic Scaling, Memory Limits - Interactive",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "Practical limits: GPU memory and compute time impose hard constraints on context length. Even with 80GB GPUs, sequence lengths beyond tens of thousands of tokens require specialized techniques. The memory bottleneck typically arrives before the compute bottleneck at realistic batch sizes.\n The attention bottleneck: As sequence length grows, attention dominates transformer computation. At 256 tokens, attention is only 5% of layer FLOPs. At 4096 tokens, it approaches 45%. Beyond 8192 tokens, attention is the primary cost component in each transformer layer. [...] Memory constraints often bite before compute constraints do. During training, storing attention matrices for backpropagation requires  memory per layer. This quadratic memory scaling is why long-context training requires techniques like gradient checkpointing (trading compute for memory), FlashAttention (reordering operations to reduce memory), or model parallelism (distributing across multiple GPUs). The memory bottleneck also affects inference, especially when serving many concurrent requests with long contexts. A server handling 100 simultaneous requests each with 32K tokens of context must maintain 100 separate KV caches, each potentially tens of gigabytes in size. At scale, the memory management of attention caches becomes a primary concern for inference infrastructure engineers. [...] Time complexity: Standard self-attention requires  operations, where  is sequence length and  is model dimension. The  term means doubling sequence length quadruples computation. This is not an approximation or a worst-case bound: it is the exact cost of the all-pairs interaction that defines the mechanism.\n Memory complexity: Storing attention matrices requires  memory, where  is the number of heads. This quadratic memory scaling often becomes the limiting factor before compute does. Doubling context length quadruples memory for attention matrices, which is why GPU memory capacity is a central constraint in long-context systems.",
+      "tier": 3,
+      "credibility_tier": 3,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_17",
+      "url": "https://mbrenndoerfer.com/writing/attention-complexity-quadratic-scaling-memory-efficient-transformers/limitations-and-impact",
+      "title": "Limitations and Impact — Attention Complexity: Quadratic Scaling, Memory Limits",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "Memory constraints often bite before compute constraints do. During training, storing attention matrices for backpropagation requires memory per layer. This quadratic memory scaling is why long-context training requires techniques like gradient checkpointing (trading compute for memory), FlashAttention (reordering operations to reduce memory), or model parallelism (distributing across multiple GPUs). The memory bottleneck also affects inference, especially when serving many concurrent requests with long contexts. A server handling 100 simultaneous requests each with 32K tokens of context must maintain 100 separate KV caches, each potentially tens of gigabytes in size. At scale, the memory management of attention caches becomes a primary concern for inference infrastructure engineers. [...] For practitioners, understanding these complexity bounds is essential for making informed architecture decisions. When processing short sequences (a few hundred tokens), attention overhead is negligible compared to feed-forward layers. In this regime, you can use standard attention without concern and should focus optimization efforts elsewhere (model quantization, batching strategy, caching). However, when context length grows into the thousands or tens of thousands, attention becomes the dominant cost. You need to consider sparse attention variants, linear approximations, or hierarchical processing strategies. The crossover point depends on your model size, but for typical configurations, it occurs around 512 to 1024 tokens. [...] Quadratic scaling does not prevent building very capable models. GPT-4 and systems such as Gemini or Claude all use standard or near-standard attention with large context windows. The cost is paid through massive compute infrastructure, carefully optimized implementations (especially FlashAttention), and systems engineering that manages memory efficiently. The quadratic cost is a hard physical constraint, but it is a constraint that engineering can work around at sufficient scale. What it does mean is that every doubling of context length requires a four-fold increase in attention compute and memory, making each step toward longer context exponentially more expensive than the last.",
+      "tier": 3,
+      "credibility_tier": 3,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_18",
+      "url": "https://eureka.patsnap.com/report-quantify-transformer-memory-costs-for-long-context-ai",
+      "title": "Quantify Transformer Memory Costs for Long-Context AI",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "The primary hardware bottleneck centers on GPU memory capacity and bandwidth. Processing context windows exceeding 32K tokens typically requires high-end accelerators with at least 40GB of VRAM, such as NVIDIA A100 or H100 GPUs. For context lengths approaching 128K tokens or beyond, multi-GPU configurations become necessary, introducing additional complexity in memory management and inter-GPU communication overhead. The quadratic scaling of attention mechanisms means that doubling context length can quadruple memory requirements, pushing organizations toward distributed computing architectures. [...] The primary hardware bottleneck centers on GPU memory capacity and bandwidth. Processing context windows exceeding 32K tokens typically requires high-end accelerators with at least 40GB of VRAM, such as NVIDIA A100 or H100 GPUs. For context lengths approaching 128K tokens or beyond, multi-GPU configurations become necessary, introducing additional complexity in memory management and inter-GPU communication overhead. The quadratic scaling of attention mechanisms means that doubling context length can quadruple memory requirements, pushing organizations toward distributed computing architectures. [...] ## Current Memory Bottlenecks in Transformer Architectures\n\nTransformer architectures face significant memory constraints when processing long-context sequences, primarily stemming from the quadratic complexity of the self-attention mechanism. As sequence length increases, memory consumption grows exponentially, creating substantial bottlenecks that limit practical deployment in resource-constrained environments. The attention matrix alone requires O(n²) memory allocation, where n represents the sequence length, making it prohibitively expensive for contexts extending beyond several thousand tokens.",
+      "tier": 3,
+      "credibility_tier": 3,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_19",
+      "url": "https://llmsresearch.substack.com/p/the-evolution-of-long-context-llms-caa",
+      "title": "The Evolution of Long-Context LLMs: From 512 to 10M Tokens",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "The development of the Transformer architecture in Attention Is All You Needestablished a standard context window of 512 tokens, a limit largely dictated by the quadratic complexity of the self-attention mechanism. Because both memory and computational requirements grow by the square of the sequence length, extending this window has remained a primary bottleneck in large language model (LLM) research. Early attempts to mitigate this focused on sparse attention patterns, such as those introduced in Generating Long Sequences with Sparse Transformers and Big Bird: Transformers for Longer Sequences. These methods reduced complexity from O(n²) to O(n√n) or linear O(n), allowing models to handle thousands of tokens by attending only to a subset of the sequence. Longformer: The Long-Document",
+      "tier": 3,
+      "credibility_tier": 3,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_20",
+      "url": "https://www.bestaiweb.ai/why-transformers-hit-a-wall-quadratic-scaling-and-the-memory-bottleneck",
+      "title": "Why Transformers Scale Badly: Memory Bottleneck",
+      "authors": [],
+      "author_details": [],
+      "year": null,
+      "doi": null,
+      "source_type": "webpage",
+      "content_snippet": "## What This Mechanism Predicts\n\n- If you double the context length of a standard transformer, expect the attention computation to quadruple — and plan GPU memory accordingly.\n- If retrieval accuracy matters for your task, the failure mode is the “lost in the middle” effect: information placed in the center of long contexts is systematically under-attended.\n- If you adopt KV cache quantization (FP8, FP4) for longer contexts, the trade-off is measurable accuracy degradation that varies by task and model.\n\n## What the Math Tells Us\n\nThe quadratic wall has spawned two families of solutions, and they solve different parts of the problem. [...] # Why Transformers Hit a Wall: Quadratic Scaling and the Memory Bottleneck\n\nGeometric visualization of attention matrices expanding quadratically as sequence length grows\n\nELI5\n\nEvery token must attend to every other token. Double the sequence length, and the math doesn’t double — it quadruples. That’s the wall.\n\n## The Misconception\n\nMyth: Context windows are growing fast enough that memory limits will soon be irrelevant.\n\nReality: Advertised context windows are growing. The quadratic cost of filling them is growing faster.\n\nSymptom in the wild: A model accepts your 100K-token prompt without complaint — then returns answers that ignore everything in the middle third.\n\n## How It Actually Works [...] As of 2026, context window sizes have continued expanding: Llama 4 Scout reaches 10 million tokens, Gemini 3 Pro offers 10 million, GPT-4.1 supports 1 million, and Claude 4 Sonnet provides 200,000 (Elvex). But advertised length and effective length are not the same thing. Approximately 60 to 70 percent of the advertised window is effectively used; retrieval accuracy for information placed in the middle of long contexts degrades to 76 to 82 percent accuracy (Elvex). The tokens are there. The attention is not evenly distributed across them.\n\n### How does the memory bottleneck in transformers limit context window size?\n\nThe memory wall operates at two timescales.",
+      "tier": 3,
+      "credibility_tier": 3,
+      "citation_count": null,
+      "approved": true
+    },
+    {
+      "source_id": "REF_21",
+      "url": "https://www.semanticscholar.org/paper/4103f2f7c11d149cc65149b52f30959071f27754",
+      "title": "Encoder only attention-guided transformer framework for accurate and explainable social media fake profile detection",
+      "authors": [
+        "Prashant Kumar Shukla",
+        "Dr. Bala Dhandayuthapani Veerasamy",
+        "Noha Alduaiji",
+        "Santosh Reddy Addula",
+        "Sachin Sharma",
+        "P. Shukla"
+      ],
+      "author_details": [
+        {
+          "author_id": "2156445657",
+          "name": "Prashant Kumar Shukla"
+        },
+        {
+          "author_id": "2745102",
+          "name": "Dr. Bala Dhandayuthapani Veerasamy"
+        },
+        {
+          "author_id": "2343080813",
+          "name": "Noha Alduaiji"
+        },
+        {
+          "author_id": "2289375601",
+          "name": "Santosh Reddy Addula"
+        },
+        {
+          "author_id": "2211806118",
+          "name": "Sachin Sharma"
+        },
+        {
+          "author_id": "2099551831",
+          "name": "P. Shukla"
+        }
+      ],
+      "year": 2025,
+      "doi": "10.1007/s12083-025-02047-z",
+      "source_type": "paper",
+      "content_snippet": "No abstract available",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 23,
+      "approved": true
+    },
+    {
+      "source_id": "REF_22",
+      "url": "https://www.semanticscholar.org/paper/068e71454d481b451678006797bbbe3ce970eec9",
+      "title": "Dual-windowed Vision Transformer with Angular Self- Attention",
+      "authors": [
+        "Wei-Li Shi",
+        "Sheng Li"
+      ],
+      "author_details": [
+        {
+          "author_id": "2260759396",
+          "name": "Wei-Li Shi"
+        },
+        {
+          "author_id": "2314868477",
+          "name": "Sheng Li"
+        }
+      ],
+      "year": 2024,
+      "doi": null,
+      "source_type": "paper",
+      "content_snippet": "No abstract available",
+      "tier": 1,
+      "credibility_tier": 1,
+      "citation_count": 0,
+      "approved": true
+    }
+  ],
+  "documents_excerpt": [
+    {
+      "source_id": "REF_1",
+      "title": "A Hybrid Transformer Architecture with a Quantized Self-Attention Mechanism Applied to Molecular Generation",
+      "url": "https://www.semanticscholar.org/paper/1b42b682a1a64b6f65df15e508dcc25895690f00",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: A Hybrid Transformer Architecture with a Quantized Self-Attention Mechanism Applied to Molecular Generation\n\nAbstract / Summary:\nThe success of the self-attention mechanism in classical machine learning models has inspired the development of quantum analogs aimed at reducing computational overhead. Self-attention integrates learnable query and key matrices to calculate attention scores between all pairs of tokens in a sequence. These scores are then multiplied by a learnable value matrix to obtain the output self-attention matrix, enabling the model to effectively capture long-range dependencies within the input sequence. Here, we propose a hybrid quantum-classical self-attention mechanism as part of a transformer decoder, the architecture underlying large language models (LLMs). To demonstrate its utility in chemistry, we train this model on the QM9 dataset for conditional generation, using SMILES strings as input, each labeled with a set of physicochemical properties that serve as conditions during inference. Our theoretical analysis shows that the time complexity of the query-key dot product is reduced from 𝒪n2d in a classical model to 𝒪n2logd in our quantum model, where n and d represent the sequence length and embedding dimension, respectively. We perform simulations using NVIDIA’s CUDA-Q platform, which is designed for efficient GPU scalability. This work provides a promising avenue for quantum-enhanced natural language processing (NLP)."
+    },
+    {
+      "source_id": "REF_2",
+      "title": "Learnable Multi-Scale Wavelet Transformer: A Novel Alternative to Self-Attention",
+      "url": "https://www.semanticscholar.org/paper/c26a96b8dace43bbad59642fac81f70505c50b44",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: Learnable Multi-Scale Wavelet Transformer: A Novel Alternative to Self-Attention\n\nAbstract / Summary:\nTransformer architectures, underpinned by the self-attention mechanism, have achieved state-of-the-art results across numerous natural language processing (NLP) tasks by effectively modeling long-range dependencies. However, the computational complexity of self-attention, scaling quadratically with input sequence length, presents significant challenges for processing very long sequences or operating under resource constraints. This paper introduces the Learnable Multi-Scale Wavelet Transformer (LMWT), a novel architecture that replaces the standard dot-product self-attention with a learnable multi-scale Haar wavelet transform module. Leveraging the intrinsic multi-resolution properties of wavelets, the LMWT efficiently captures both local details and global context. Crucially, the parameters of the wavelet transform, including scale-specific coefficients, are learned end-to-end during training, allowing the model to adapt its decomposition strategy to the data and task. We present the detailed mathematical formulation of the learnable Haar wavelet module and its integration into the transformer framework, supplemented by an architectural diagram. We conduct a comprehensive experimental evaluation on a standard machine translation benchmark (WMT16 En-De), comparing the LMWT against a baseline self-attention transformer using metrics like BLEU score, perplexity, and token accuracy. Furthermore, we analyze the computational complexity, highlighting the linear scaling of our approach, discuss its novelty in the context of related work, and explore the interpretability offered by visualizing the learned Haar coefficients. Our results indicate that the LMWT achieves competitive performance while offering substantial computational advantages, positioning it as a promising and novel alternative for efficient sequence modeling."
+    },
+    {
+      "source_id": "REF_3",
+      "title": "Implementing and Optimizing the Scaled Dot-Product Attention on Streaming Dataflow",
+      "url": "https://www.semanticscholar.org/paper/c4aa0b845a9dec5f0a56fb74a5897b613312a9f3",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: Implementing and Optimizing the Scaled Dot-Product Attention on Streaming Dataflow\n\nAbstract / Summary:\nTransformer models serve as the backbone of many state-ofthe-art language models, and most use the scaled dot-product attention (SDPA) mechanism to capture relationships between tokens. However, the straightforward implementation of SDPA has quadratic compute and memory complexity with respect to the sequence length. On processor architectures such as GPUs and TPUs, there is a robust body of prior work. However, little work has been performed on non-processor architectures.In this work, we show how the architecture and execution model of Streaming Dataflow Accelerators can help tackle this challenge. We first define abstract hardware that adopts a streaming execution model, and we implement a cycle-accurate simulator of the abstract hardware using the Dataflow Abstract Machine simulation framework. Second, we implement the naive SDPA algorithm on this abstract hardware and show it requires linear (O(N)) intermediate memory. Third, we then modify the naive algorithm, taking inspiration from prior processor-oriented works, by reordering the multiplication and division operations. Finally, we map the modified algorithm to abstract hardware, and confirm that the implementation computes SDPA at full throughput while only using a constant amount (O(1)) of intermediate memory."
+    },
+    {
+      "source_id": "REF_4",
+      "title": "Rethinking Spiking Self-Attention Mechanism: Implementing α-XNOR Similarity Calculation in Spiking Transformers",
+      "url": "https://www.semanticscholar.org/paper/76e99209444e51865cffdb23b3ca6a803d3b3feb",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: Rethinking Spiking Self-Attention Mechanism: Implementing α-XNOR Similarity Calculation in Spiking Transformers\n\nAbstract / Summary:\nTransformers significantly raise the performance limits across various tasks, spurring research into integrating them into spiking neural networks. However, a notable performance gap remains between existing spiking Transformers and their artificial neural network counterparts. Here, we first analyze the cause of this gap and attribute it to the dot product’s ineffectiveness in measuring similarity between spiking queries and keys, due to numerous non-spiking events. To address this, we propose a novel α-XNOR similarity measure tailored for spike trains. It redefines the correlation between non-spike pairs as a specific value α, effectively overcoming the limitations of dot-product similarity. Furthermore, considering the sparse nature of spike trains where spikes carry more information than non-spikes, the α-XNOR similarity correspondingly highlights the distinct importance of spikes over non-spikes. Extensive experiments demonstrate that α-XNOR similarity significantly improves performance across different spiking Transformer architectures on various static and neuromorphic datasets, further revealing the potential of spiking Transformers."
+    },
+    {
+      "source_id": "REF_5",
+      "title": "Symmetric Dot-Product Attention for Efficient Training of BERT Language Models",
+      "url": "https://www.semanticscholar.org/paper/0430f7e17a51c43bd90822751ab32fb3fd542bd6",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: Symmetric Dot-Product Attention for Efficient Training of BERT Language Models\n\nAbstract / Summary:\nInitially introduced as a machine translation model, the Transformer architecture has now become the foundation for modern deep learning architecture, with applications in a wide range of fields, from computer vision to natural language processing. Nowadays, to tackle increasingly more complex tasks, Transformer-based models are stretched to enormous sizes, requiring increasingly larger training datasets, and unsustainable amount of compute resources. The ubiquitous nature of the Transformer and its core component, the attention mechanism, are thus prime targets for efficiency research. In this work, we propose an alternative compatibility function for the self-attention mechanism introduced by the Transformer architecture. This compatibility function exploits an overlap in the learned representation of the traditional scaled dot-product attention, leading to a symmetric with pairwise coefficient dot-product attention. When applied to the pre-training of BERT-like models, this new symmetric attention mechanism reaches a score of 79.36 on the GLUE benchmark against 78.74 for the traditional implementation, leads to a reduction of 6% in the number of trainable parameters, and reduces the number of training steps required before convergence by half."
+    },
+    {
+      "source_id": "REF_6",
+      "title": "Diversifying Multi-Head Attention in the Transformer Model",
+      "url": "https://www.mdpi.com/2504-4990/6/4/126",
+      "source_type": "webpage",
+      "fallback_abstract": false,
+      "content": "Skip to Content\n\nMAKE\n\nMAKE\n\nMachine Learning and Knowledge Extraction\n\nCite\n\nCite\n\nShare\n\nShare\n\nGet Alerted\n\nGet Alerted\n\nDownload PDF\n\nPDF\n\nArticle\n\n12 November 2024\n\n21 Pages\n\nDiversifying Multi-Head Attention in the Transformer Model\n\nNicholas Ampazis\n\n*,†\n\nand\n\nFlora Sakketou\n\n†,‡\n\nDepartment of Financial and Management Engineering, University of the Aegean, 82100 Chios, Greece\n\n*\n\nAuthor to whom correspondence should be addressed.\n\n†\n\nThese authors contributed equally to this work.\n\n‡\n\nCurrent address: Lufthansa Group Digital Hangar, De-Saint-Exupéry Straße 8, 60549 Frankfurt am Main, Germany.\n\nMach. Learn. Knowl. Extr.\n\n2024\n\n,\n\n6\n\n(4), 2618-2638;\n\nhttps://doi.org/10.3390/make6040126\n\nThis article belongs to the Section\n\nData\n\nVersion Notes\n\nOrder Reprints\n\nAbstract\n\nRecent studies have shown that, due to redundancy, some heads of the Transformer model can be pruned without diminishing the efficiency of the model. In this paper, we propose a constrained optimization algorithm based on Hebbian learning, which trains specific layers in the Transformer architecture in order to enforce diversification between the different heads in the multi-head attention module. The diversification of the heads is achieved through a single-layer feed-forward neural network that is added to the Transformer architecture and is trained with the proposed algorithm. We utilize the algorithm in three different architectural variations of the baseline Transformer model. In addition to the diversification of the heads, the proposed methodology can be used to prune the heads that capture redundant information. Experiments on diverse NLP tasks, including machine translation, text summarization, question answering and large language modeling, show that our proposed approach consistently improves the performance of baseline Transformer models.\n\nKeywords:\n\ndeep learning\n\n;\n\ntransformer\n\n;\n\nmulti-head attention\n\n1. Introduction\n\nThe Transformer architecture utilizes attention mechanisms in order to capture the global relations between inputs and outputs [\n\n1\n\n]. The key component of the Transformer is the multi-head attention layer, where the attention is applied in parallel and each attention “head” is potentially focused on different parts of the input sequence. Recent studies have focused on the information that the attention heads actually capture, where it has been observed that different multi-head attention layers mark specific dependency relations. More specifically, lower layers tend to learn more about syntax, while higher layers tend to encode more semantics [\n\n2\n\n]. Other studies have focused on making the Transformer lighter. Pruning usually improves the processing speed and memory efficiency but at the cost of decreased accuracy. However, some studies have proven that a large percentage of the attention heads can be removed during inference without significantly impacting the performance [\n\n3\n\n]. In [\n\n4\n\n], it was shown that the most important and confident heads play consistent and often linguistically interpretable roles; therefore, these specialized heads are the last to be pruned. In [\n\n5\n\n], it was even proposed to simplify the encoder self-attention of the Transformer by replacing all but one attention head in each encoder layer with simple fixed, non-trainable attentive positional patterns. In [\n\n6\n\n], through extensive experiments, it was validated that the attention weights that are learned from token–token (query–key) interactions are not significantly important because random alignment matrices can perform quite competitively.\n\nInstead of pruning the attention heads, the model proposed by [\n\n7\n\n] learns to activate different heads on different inputs by “reallocating” them. They show that multi-head attention can be seen as a uniform, input-agnostic mixture of experts and propose the Mixture of Attentive Experts (MAE) model, which, instead of uniformly weighting the experts, learns to weight the experts depending on the input [\n\n8\n\n]. This model allows the heads that are more important to the given input to contribute more by assigning greater “responsibility” to them.\n\nIn this paper, we are driven by the assumption that, during training, the information captured by the different heads might be quite similar. This is due to standard weight initialization schemes and/or the weight update rule of the optimizer [\n\n9\n\n]. In order to eliminate heads that capture redundant information, we propose the integration of principal components analysis (PCA) via the Generalized Hebbian Algorithm (GHA) as external knowledge into a constrained optimization algorithm called DEACON (DivErsifying Attention with CONstraints) in order to enforce diversification between different heads. The algorithm enforces the heads to capture distinct information by projecting them into a space of maximum variance using PCA. By forcing the heads to learn different aspects of the input data, DEACON aims to reduce redundancy and improve the model’s ability to capture a wider range of linguistic patterns and relationships. We introduce three different architectures that are incorporated into the Transformer model and utilize the proposed training algorithm. We also present the results of experiments on machine translation, text summarization, question answering and large language modeling, which validate the efficiency of the proposed methodology.\n\n2. Motivation and Proposed Methodology\n\nIn the original Transformer architecture, a sequence of\n\nn\n\nd\n\n-dimensional embeddings\n\nX\n\n∈\n\nR\n\nn\n\n×\n\nd\n\nis given as input to each encoder block, and each attention head\n\nZ\n\ni\n\n∈\n\nR\n\nn\n\n×\n\nd\n\nk\n\n∀\n\ni\n\n=\n\n1\n\n,\n\n⋯\n\n,\n\nh\n\nis computed as follows:\n\nZ\n\ni\n\n=\n\nAttention\n\n(\n\nQ\n\ni\n\n,\n\nK\n\ni\n\n,\n\nV\n\ni\n\n)\n\n(1)\n\nwhere\n\nQ\n\ni\n\n=\n\nX\n\nW\n\ni\n\nQ\n\n(2)\n\nK\n\ni\n\n=\n\nX\n\nW\n\ni\n\nK\n\n(3)\n\nV\n\ni\n\n=\n\nX\n\nW\n\ni\n\nV\n\n(4)\n\nFor each attention head\n\nZ\n\ni\n\n, the query matrix\n\nQ\n\ni\n\n∈\n\nR\n\nn\n\n×\n\nd\n\nk\n\nrepresents the queries that the model is trying to attend to, the key matrix\n\nK\n\ni\n\n∈\n\nR\n\nn\n\n×\n\nd\n\nk\n\nrepresents the keys that the model is using to attend to the queries, and the value matrix\n\nV\n\ni\n\n∈\n\nR\n\nn\n\n×\n\nd\n\nk\n\nrepresents the values that the model is attending to. The right side of Equation (\n\n1\n\n) is the scaled dot-product attention given by\n\nAttention\n\n(\n\nQ\n\ni\n\n,\n\nK\n\ni\n\n,\n\nV\n\ni\n\n)\n\n=\n\ns\n\no\n\nf\n\nt\n\nm\n\na\n\nx\n\nQ\n\ni\n\nK\n\ni\n\n⊤\n\nd\n\nk\n\nV\n\ni\n\n(5)\n\nwhere\n\nK\n\ni\n\n⊤\n\ndenotes the transpose of matrix\n\nK\n\ni\n\n.\n\nNext, the heads are concatenated to form a matrix\n\nM\n\n∈\n\nR\n\nn\n\n×\n\nh\n\n·\n\nd\n\nk\n\nas follows:\n\nM\n\n=\n\nConcat\n\n(\n\nZ\n\n1\n\n,\n\nZ\n\n2\n\n,\n\n⋯\n\n,\n\nZ\n\nh\n\n)\n\n(6)\n\nThen, the heads are projected back to the input’s dimensions by multiplying\n\nM\n\nwith\n\nW\n\nO\n\n∈\n\nR\n\nh\n\n·\n\nd\n\nk\n\n×\n\nd\n\n:\n\nZ\n\no\n\nu\n\nt\n\n=\n\nM\n\nW\n\nO\n\n(7)\n\nA different perspective is provided in [\n\n7\n\n] by expressing Equation (\n\n7\n\n) as a sum of block matrices, as shown below:\n\nZ\n\no\n\nu\n\nt\n\n=\n\nM\n\nW\n\nO\n\n=\n\n[\n\nZ\n\n1\n\n;\n\nZ\n\n2\n\n;\n\n⋯\n\n;\n\nZ\n\nh\n\n]\n\nW\n\nO\n\n=\n\n∑\n\ni\n\n=\n\n1\n\nh\n\nZ\n\ni\n\nW\n\ni\n\nO\n\n(8)\n\nwhere\n\nW\n\ni\n\nO\n\n∈\n\nR\n\nd\n\nk\n\n×\n\nd\n\nis a block submatrix of\n\nW\n\nO\n\n=\n\nW\n\n1\n\nO\n\nW\n\n2\n\nO\n\n⋮\n\nW\n\nh\n\nO\n\n(9)\n\nThis means that each head\n\nZ\n\ni\n\nis projected by its own matrix\n\nW\n\ni\n\nO\n\nto a different vector space and then the projected heads are summed to form the output. Within this conceptualization, the output is a linear combination of the projected heads; thus, in essence, the Transformer performs local linear regression in order to learn the weights\n\nW\n\ni\n\nO\n\n. In this case, the heads\n\nZ\n\ni\n\ncan be viewed as features. As these features may be correlated with each other, we need to perform feature selection or extraction in order to utilize uncorrelated features relevant to the problem. However, this is not an autonomous logistic regression problem, since Equation (\n\n8\n\n) is deeply embedded into the Transformer architecture, and thus we cannot perform, for example, ridge or lasso regression. Alternatively, we could utilize principal components analysis (PCA) for feature selection (and dimensionality reduction) in order to project the heads i"
+    },
+    {
+      "source_id": "REF_7",
+      "title": "Client Challenge",
+      "url": "https://www.slideshare.net/slideshow/multi-head-transformers-unlocking-the-power-of-attention-pptx/274805429",
+      "source_type": "webpage",
+      "fallback_abstract": false,
+      "content": "A required part of this site couldn’t load. This may be due to a browser\n\nextension, network issues, or browser settings. Please check your\n\nconnection, disable any ad blockers, or try using a different browser."
+    },
+    {
+      "source_id": "REF_8",
+      "title": "How Multi-Head vs Single-Head Attention Performance Comparison Shapes Modern AI Efficiency",
+      "url": "https://testing-intranet.capito.eu/attention-mechanisms",
+      "source_type": "webpage",
+      "fallback_abstract": true,
+      "content": "Title: How Multi-Head vs Single-Head Attention Performance Comparison Shapes Modern AI Efficiency\n\nAbstract / Summary:\nThe shift from single-head to multi-head wasn’t merely an incremental improvement; it was a paradigm shift in how models process information. Early transformer variants, such as BERT and GPT-2, relied heavily on multi-head attention to achieve state-of-the-art results, but the computational cost became a bottleneck as models scaled. This led to hybrid approaches—such as Linformer and Performer—which sought to approximate multi-head attention’s benefits with reduced complexity. Meanwhile, single-head attention persisted in lightweight models or scenarios where interpretability was prioritized over performance. The evolution of these mechanisms reflects a broader trend in AI: the tension between computational efficiency and representational power.\n\n### Core Mechanisms: How It Works [...] ## Comparative Analysis\n\n| Metric | Multi-Head Attention | Single-Head Attention |\n --- \n| Computational Complexity | O(H n² d), where H = number of heads, n = sequence length, d = dimension | O(n² d) |\n| Memory Usage | Higher (stores H sets of Q, K, V matrices) | Lower (single set of matrices) |\n| Performance on Benchmarks | Superior in complex tasks (e.g., BLEU score in translation, F1 in NER) | Comparable in simple tasks (e.g., sentiment analysis with short texts) |\n| Latency | Higher due to parallel operations | Lower (single attention pass) |\n\n## Future Trends and Innovations [...] The origins of attention mechanisms trace back to the early 2010s, when researchers sought to mitigate the limitations of recurrent neural networks (RNNs) in handling sequential data. Early implementations, such as Bahdanau et al.’s 2014 work on Neural Machine Translation by Jointly Learning to Align and Translate, introduced additive attention as a way to dynamically weigh input sequences. These single-head variants were effective but struggled with scalability as sequence lengths grew, leading to the development of scaled dot-product attention in 2017. The breakthrough came when Vaswani et al. proposed multi-head attention, which not only improved performance on benchmark tasks like machine translation but also laid the groundwork for the transformer architecture’s dominance in NLP."
+    },
+    {
+      "source_id": "REF_9",
+      "title": "Improving Transformers with Dynamically Composable Multi-Head Attention",
+      "url": "https://arxiv.org/html/2405.08553v2",
+      "source_type": "webpage",
+      "fallback_abstract": false,
+      "content": "Skip to main content\n\nTitle:\n\nContent selection saved. Describe the issue below:\n\nDescription:\n\nLicense: CC BY 4.0\n\narXiv:2405.08553v2 [cs.LG] 04 Jun 2024\n\nImproving Transformers with Dynamically Composable Multi-Head Attention\n\nDa Xiao\n\nAffiliation:\n\nSchool of Cyberspace Security, Beijing University of Posts and Telecommunications, Beijing, China\n\nCorrespondence to:\n\nxiaoda99@bupt.edu.cn\n\nQingye Meng\n\nAffiliation:\n\nColorfulClouds Technology Co.,Ltd., Beijing, China\n\nShengping Li\n\nAffiliation:\n\nColorfulClouds Technology Co.,Ltd., Beijing, China\n\nXingyuan Yuan\n\nAffiliation:\n\nColorfulClouds Technology Co.,Ltd., Beijing, China\n\nAbstract\n\nMulti-Head Attention (MHA) is a key component of Transformer. In MHA, attention heads work independently, causing problems such as low-rank bottleneck of attention score matrices and head redundancy.\n\nWe propose Dynamically Composable Multi-Head Attention (DCMHA), a parameter and computation efficient attention architecture that tackles the shortcomings of MHA and increases the expressive power of the model by dynamically composing attention heads. At the core of DCMHA is a\n\nCompose\n\nfunction that transforms the attention score and weight matrices in an input-dependent way.\n\nDCMHA can be used as a drop-in replacement of MHA in any transformer architecture to obtain the corresponding DCFormer.\n\nDCFormer significantly outperforms Transformer on different architectures and model scales in language modeling, matching the performance of models with\n\n~\n\n1.7×–2.0× compute.\n\nFor example, DCPythia-6.9B outperforms open source Pythia-12B on both pretraining perplexity and downstream task evaluation. The code and models are available at\n\nhttps://github.com/Caiyun-AI/DCFormer\n\n.\n\nKeywords:\n\nMulti-Head Attention, Transformer\n\n1\n\nIntroduction\n\nTransformers\n\n(\n\nVaswani et al., 2017\n\n)\n\nhave become the state-of-the-art model for various domains and tasks and the de facto backbone for foundation models.\n\nMulti-head attention (MHA) is a key component of Transformer responsible for information exchange between tokens.\n\nMHA allows the model to jointly attend to information from different representation subspaces at different positions.\n\nAn important feature of MHA is that multiple attention heads work in parallel and independent of each other.\n\nWhile being simple and empirically successful, this choice leads to some drawbacks,\n\nsuch as the low-rank bottleneck of attention score matrices\n\n(\n\nBhojanapalli et al., 2020\n\n;\n\nBhojanapalli et al., 2021\n\n)\n\nwhich decreases expressive power, and the issue of redundant heads\n\n(\n\nVoita et al., 2019\n\n;\n\nMichel et al., 2019\n\n)\n\nwhich causes waste of parameters and computation.\n\nThere has been a number of works in the literature that try to improve MHA by introducing some form of interaction or collaboration between heads.\n\nWe categorize these works and motivate ours from the viewpoint of\n\nhead composition\n\n: composing new heads from a fixed number of “base heads”.\n\nHead composition can be performed in different places in the computation graph of MHA.\n\nA common form of head composition is to use more sophisticated ways of combining / selecting the outputs of multiple heads to replace the simple concatenate-then-project approach of MHA, either statically\n\n(\n\nAhmed et al., 2017\n\n)\n\nor dynamically\n\n(\n\nLi et al., 2019\n\n;\n\nZhang et al., 2022\n\n)\n\n.\n\nOperating at the uppermost level of MHA computation, this is only a “surface” form of composition: heads still operate on their own and the underlying information flow between tokens is unchanged.\n\nDue to this nature, it is generally lightweight and efficient, but at the same time the expressive power gain is limited.\n\nOperating at the lowest level, another contrasting approach is to compose the linear projections\n\nW\n\nQ\n\nW^{Q}\n\n,\n\nW\n\nK\n\nW^{K}\n\nand\n\nW\n\nV\n\nW^{V}\n\nof heads in MHA\n\n(\n\nCordonnier et al., 2020\n\n;\n\nLiu et al., 2022\n\n)\n\n. Projection composition allows genuinely new heads to be composed with actually changed information flow, which is a prerequisite for fundamental improvement of expressive power.\n\nThough theoretically being more parameter-efficient by sharing parameters among projections, this approach usually incurs large computation cost in practice.\n\nBesides, the composition is\n\nstatic\n\n, lacking adaptability to inputs. The potential of head composition can not be fully realized.\n\nWe opt for a third middle ground approach of composing the attention score and/or attention weight matrices (collectively referred to as\n\nattention matrices\n\nin this paper)\n\n(\n\nShazeer et al., 2020\n\n;\n\nWang et al., 2022\n\n;\n\nNguyen et al., 2022\n\n)\n\n. Attention matrix composition has some equivalent relationship with projection composition (see Section\n\n2\n\n), ensuring fundamental improvement in expressive power compared with head output composition.\n\nThanks to the smaller computation cost compared with projection composition and a careful design, we are able to make the composition\n\ndynamic\n\n: new heads are composed on-the-fly dependent on the inputs, further increasing model expressiveness.\n\nIn contrast to existing work, we seek to meet the requirements of true compositionality, dynamicity and efficiency simultaneously (see\n\nTable\n\n1\n\n).\n\nIn this work, we propose Dynamically Composable Multi-Head Attention (DCMHA), a parameter and computation efficient attention architecture that tackles the shortcomings of MHA and increases the expressive power of the model by dynamically composing attention heads. At the core of DCMHA is a\n\nCompose\n\nfunction that transforms the attention score and weight matrices in an input-dependent way.\n\nDCMHA can be used as a drop-in replacement of MHA in any transformer architecture to obtain the corresponding DCFormer.\n\nWe implement DCMHA / DCFormer and conduct analysis and extensive experiments to evaluate its effectiveness, efficiency and scalability.\n\nExperimental results show that DCFormer significantly outperforms Transformer on different architectures (original or the advanced LLaMA architecture) and model scales (from 405M to 6.9B) in language modeling, matching the performance of models with\n\n~\n\n1.7×-2× compute.\n\nFor example, DCPythia-6.9B outperforms open source Pythia-12B on both pretraining perplexity and downstream task evaluation.\n\nWe also apply DCMHA to vision transformers for image classification and do some preliminary analysis on the DCPythia-6.9B model with a synthetic dataset to better understand why and how DCMHA works.\n\nTable 1:\n\nComparison between head composition approaches. (*: parameter-efficient and computation-inefficient)\n\ncomp.\n\nlevel\n\nmethods\n\nattn.\n\nscores\n\nattn.\n\nweights\n\ndyn-\n\namic\n\neffic-\n\niency\n\nattn.\n\noutputs\n\nWeighted TFM\n\n(\n\nAhmed et al., 2017\n\n)\n\n✗\n\n✗\n\n✗\n\n✓\n\nRouting-by-Agreement\n\n(\n\nLi et al., 2019\n\n)\n\nMoA\n\n(\n\nZhang et al., 2022\n\n)\n\n✗\n\n✗\n\n✓\n\n✓\n\nprojections\n\nCollab. Attn.\n\n(\n\nCordonnier et al., 2020\n\n)\n\nTuformer\n\n(\n\nLiu et al., 2022\n\n)\n\n✓\n\n✗\n\n✗\n\n✓✗\n\n∗\n\nattn.\n\nmatrices\n\nMHDC\n\n(\n\nWang et al., 2022\n\n)\n\nFiSHformer\n\n(\n\nNguyen et al., 2022\n\n)\n\n✓\n\n✗\n\n✗\n\n✓\n\nTHA\n\n(\n\nShazeer et al., 2020\n\n)\n\n✓\n\n✓\n\n✗\n\n✓\n\nTHA dynamic\n\n✓\n\n✓\n\n✓\n\n✗\n\nDCMHA (ours)\n\n✓\n\n✓\n\n✓\n\n✓\n\n2\n\nHead Composition by Transforming Attention Matrices\n\nAs mentioned in Section\n\n1\n\n, DCMHA achieves head composition by composing attention matrices.\n\nIn this section we introduce the concept of attention matrix composition, show its role in increasing model expressiveness and discuss its relationship with projection composition.\n\nNotation\n\nSuppose\n\nT\n\nT\n\nand\n\nS\n\nS\n\nare query and key sequence lengths. We use\n\nA\n\nh\n\n∈\n\nℝ\n\nT\n\n×\n\nS\n\nA_{h}\\in\\mathbb{R}^{T\\times S}\n\nto denote the\n\nattention matrix\n\nof\n\nh\n\nh\n\nth head, which can be either the attention score (before softmax) or weight (after softmax) matrix computed by an MHA module with\n\nH\n\nH\n\nheads. We can stack the\n\nH\n\nH\n\nattention matrices into a tensor\n\nA\n\n=\n\nStack\n\n​\n\n(\n\n{\n\nA\n\nh\n\n}\n\nh\n\n=\n\n1\n\nH\n\n)\n\n∈\n\nℝ\n\nH\n\n×\n\nT\n\n×\n\nS\n\nA=\\textrm{Stack}(\\{A_{h}\\}_{h=1}^{H})\\in\\mathbb{R}^{H\\times T\\times S}\n\n. We use\n\nA\n\n:\n\ni\n\n​\n\nj\n\n=\n\nA\n\n[\n\n:"
+    },
+    {
+      "source_id": "REF_10",
+      "title": "Verifying your browser | OpenReview",
+      "url": "https://openreview.net/pdf/2cfaee239f93da55acbd0ef23c2b44f9ac212b23.pdf",
+      "source_type": "webpage",
+      "fallback_abstract": false,
+      "content": "Verifying your browser\n\nComplete the check below to continue to OpenReview\n\nPlease complete the verification above.\n\nHave an OpenReview account?\n\nSign in\n\nto skip this check."
+    },
+    {
+      "source_id": "REF_11",
+      "title": "Revolutionising Translation Technology: A Comparative Study of Variant Transformer Models - BERT, GPT, and T5",
+      "url": "https://www.semanticscholar.org/paper/f5e71b2f6d5ac644c45d6186cef2a79f0b383de2",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: Revolutionising Translation Technology: A Comparative Study of Variant Transformer Models - BERT, GPT, and T5\n\nAbstract / Summary:\nRecently, transformer-based models have reshaped the landscape of Natural Language Processing (NLP), particularly in the domain of Machine Translation (MT). this study explores three revolutionary transformer models: Bidirectional Encoder Representations from Transformers (BERT), Generative Pretrained Transformer (GPT), and Text-to-Text Transfer Transformer (T5). The study delves into their architecture, capabilities, and applications in the context of translation technology. The study begins by discussing the evolution of machine translation from rule-based to statistical machine translation and finally to transformer models. The models have distinct architectures and purposes which pushed the limits of MT and have been instrumental in revolutionising the field. The study found significant contributions of the models in the advancement of NLP tasks including translation technology. Using comparative approach, the study further elaborates on each model’s design and utility. BERT is strong in excelling in tasks requiring a deep understanding of the context. GPT is excellent for tasks such as text generation, translation and creative writing. While the strengths of T5 is text-to-text framework by simplifying the taskspecific architectures, making it easy to perform different NLP tasks. Recognising these models’ unique features allows translators to select the best one for particular translation tasks and adjust them for better accuracy, fluency, and cultural relevance in translations. The study concludes that the models bridge language barriers, improve cross-cultural communication and pave way for more accurate and natural translations in the future. The study also points out that language processing models are continually evolving but understanding BERT, GPT, and T5’s specific features is key for ongoing development in translation technology."
+    },
+    {
+      "source_id": "REF_12",
+      "title": "Comparative Analysis of Pretrained Encoder-Decoder Transformer Models for Extreme Text Summarization",
+      "url": "https://www.semanticscholar.org/paper/0c6cc67ed48030108411cd901deb291e403a1341",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: Comparative Analysis of Pretrained Encoder-Decoder Transformer Models for Extreme Text Summarization\n\nAbstract / Summary:\nText summarization plays a pivotal role in condensing crucial information from huge volumes of text. This study investigates the utilization of pre-trained transformer models within the domain of text summarization, with a specific emphasis on extreme summarization. It delves into the effectiveness of two prominent models, text-to-text transfer transformers and bidirectional and auto-regressive transformers, when applied to the task of summarization, providing a comparative analysis of their capabilities. The experiments conducted in this study involve the utilization of the XSum and SciTLDR datasets. While fine-tuning T5 and BART on summarization tasks is a standard approach, we delve into the performance of these models without fine-tuning. Additionally, we explore the potential of other pretrained models, such as PREGASUS and distilBART, in generating concise and coherent summaries. This study contributes to the understanding of how pre-trained transformer models can be harnessed effectively for text summarization, especially in extreme summarization scenarios. The findings shed light on the performance, challenges, and potential of these models, opening avenues for further research in the field of automatic text summarization."
+    },
+    {
+      "source_id": "REF_13",
+      "title": "Performance Analysis of Transformer Based Models for Automatic Short Answer Grading",
+      "url": "https://www.semanticscholar.org/paper/b4534eb5ec8d8512e15d3efd9e85941472e9657d",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: Performance Analysis of Transformer Based Models for Automatic Short Answer Grading\n\nAbstract / Summary:\nAutomatic Short Answer Grading (ASAG) has gained increasing importance in educational technology, where accurate and scalable assessment solutions are needed. Recent advances in Natural Language Processing (NLP) have introduced powerful Transformer-based models, such as Bidirectional Encoder Representations from Transformers (BERT), Text-to-Text Transfer Transformer (T5), and Generative Pre-trained Transformer 3 (GPT-3), which have demonstrated state-of-the-art performance across various text-based tasks. This paper presents a comparative study of these three models in the context of ASAG, evaluating their effectiveness, accuracy, and efficiency. BERT’s bidirectional encoding, T5’s text-to-text framework, and GPT-3’s autoregressive generation are explored in depth to assess their ability to understand, grade, and generate feedback on short answers. We utilize standard ASAG datasets and multiple evaluation metrics, including accuracy, precision, recall, and F1-score, to measure their performance. The comparative analysis reveals that while all three models exhibit strong capabilities, they vary in handling complex language and ambiguous student responses, with trade-offs in computational cost and scalability. This study highlights the strengths and weaknesses of each model in ASAG and offers insights into their practical applications in educational settings. \nIntroduction: The automation of grading has become a focal point in modern education systems, driven by the increasing demand for scalable and efficient assessment solutions (Sahu & Bhowmick, 2015). With the proliferation of online learning platforms, digital classrooms, and remote education, the ability to automatically grade short-answer questions has gained significant importance (Gomaa & Fahmy, 2020). Automatic Short Answer Grading (ASAG) seeks to evaluate student responses by comparing them to model answers, often assessing the content’s correctness, relevance, and linguistic features—critical components for evaluating students’ understanding and knowledge retention (Busatta & Brancher, 2018). \nTraditional ASAG approaches typically employed rule-based systems, statistical models, and early machine learning algorithms that relied heavily on predefined keywords, templates, or handcrafted features (Tulu et al., 2021). While effective for straightforward, fact-based questions, these systems struggled to capture the complexity and variability of natural language, resulting in reduced grading accuracy—especially for creative or ambiguous responses (Sychev et al., 2019). Consequently, such methods often required significant manual intervention, limiting their scalability and applicability in dynamic educational settings (Muftah & Aziz, 2013). \nThe advent of deep learning, particularly in the field of Natural Language Processing (NLP), has marked a transformative shift in ASAG (Gaddipati et al., 2020). Neural network-based models have demonstrated a remarkable capacity to learn and generalize from large datasets, enabling a more nuanced understanding of language (Wang et al., 2019). This has led to the development of more robust ASAG systems capable of handling a broader spectrum of student responses, ranging from factual answers to complex explanations (Roy et al., 2016). \nA pivotal advancement in NLP is the introduction of the Transformer architecture, which has revolutionized how language models are designed and trained (Vaswani et al., 2017). Transformers excel in processing sequential data through self-attention mechanisms that capture long-range dependencies and contextual relationships within text. This architectural innovation has significantly enhanced performance across a variety of NLP tasks, such as machine translation, sentiment analysis, and question answering (Peters et al., 2018), making Transformer-based models particularly suitable for enhancing ASAG systems (Raffel et al., 2020). \nIn this paper, we focus on three  prominent Transformer-based models—BERT, T5, and GPT-3—each representing a distinct approach to language understanding and processing. These models have set new benchmarks across numerous NLP tasks, and their potential application in ASAG is substantial \nObjectives: The goal of this study is to conduct a comparative analysis of these three Transformer models—BERT, T5, and GPT-3—in the context of ASAG. We evaluate their performance on standard ASAG datasets using multiple evaluation metrics, such as accuracy, precision, recall, and F1-score. Additionally, we analyze the computational efficiency and scalability of these models to determine their practicality for deployment in large-scale educational environments. \nMethods: By providing a comprehensive comparison, this study seeks to shed light on the strengths and weaknesses of each model and their suitability for different types of ASAG tasks. Moreover, we aim to offer insights that can guide future research and development in this area, ultimately contributing to the creation of more effective and reliable automated grading systems. \nResults: The results of our comparative analysis of BERT, T5, and GPT-3 in the context of Automatic Short Answer Grading (ASAG) reveal important insights into the strengths and limitations of these Transformer models. This section discusses the implications of our findings, the practical considerations for deploying these models in educational settings, and identifies potential avenues for future research. \nConclusions: In conclusion, this study provides a comprehensive comparative analysis of BERT, T5, and GPT-3 for ASAG, highlighting their strengths, limitations, and practical considerations. The insights gained from this research contribute to the ongoing development and refinement of automated grading systems, with the potential to enhance educational assessment and support in diverse learning environments."
+    },
+    {
+      "source_id": "REF_14",
+      "title": "Advancing Abstractive Bangla Text Summarization: A Deep Learning Approach Using Seq2seq Encoder- Decoder Model and T5 Transformer",
+      "url": "https://www.semanticscholar.org/paper/b849984a078892296baea342ea67b6e249529695",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: Advancing Abstractive Bangla Text Summarization: A Deep Learning Approach Using Seq2seq Encoder- Decoder Model and T5 Transformer\n\nAbstract / Summary:\nText summarization plays a vital role in distilling essential information from large volumes of text. While significant progress has been made in English text summarization using deep learning techniques, the research on Bangla text summarization remains limited, with most existing methods relying on non-deep learning approaches. This study addresses the scarcity of abstractive Bangla text summarization methods by conducting a comprehensive analysis using two deep learning models: Sequence-to-sequence (se q2se q) encoder-decoder model and T5 transformer. Through evaluation using BERT and ROUGE scores on the AUST NLP Research dataset and standard BNLPC datasets, this study reveals the Seq2seq model's superior performance in generating coherent abstractive summaries. According to the investigation's findings, the average F1-score is 0.8551, with average precision and recall of 0.8527 and 0.8578, respectively, determined through BERT score evaluations."
+    },
+    {
+      "source_id": "REF_15",
+      "title": "A Comparative Study of Transformer-based Models for Text Summarization of News Articles",
+      "url": "https://www.semanticscholar.org/paper/e8ec5e1cad4f6ef1a9b951f8a8589e14c562c24b",
+      "source_type": "paper",
+      "fallback_abstract": true,
+      "content": "Title: A Comparative Study of Transformer-based Models for Text Summarization of News Articles\n\nAbstract / Summary:\nTransformer-based models such as GPT, T5, BART, and PEGASUS have made substantial progress in text summarization, a sub-domain of natural language processing that entails extracting important information from lengthy texts. The main objective of this research was to conduct a comparative analysis of these four transformer-based models based on their performance in text summarization of news articles. In achieving this objective, the transformer models pre-trained on extensive datasets were fine-tuned on the CNN/DailyMail dataset using a low learning rate to preserve the learned representations. The T5 transformer records the highest scores of 35.12, 22.75, 32.82, and 28.59 in ROUGE-1, ROUGE-2, ROUGE-L, and ROUGE-Lsum respectively, surpassing GPT, BART, and PEGASUS across all ROUGE metrics. The findings deduced from this study establish the proficiency of encoder-decoder models such as T5 in summary generation. Furthermore, the findings also demonstrated that the fine-tuning process's effectiveness in pre-trained models is improved when the pre-training objective closely aligns with the downstream task."
+    },
+    {
+      "source_id": "REF_16",
+      "title": "Attention Complexity: Quadratic Scaling, Memory Limits - Interactive",
+      "url": "https://mbrenndoerfer.com/writing/attention-complexity-quadratic-scaling-memory-efficient-transformers",
+      "source_type": "webpage",
+      "fallback_abstract": false,
+      "content": "Book contents\n\nLanguage AI Handbook\n\n67\n\nparts ·\n\n513\n\nchapters\n\nView the whole book →\n\nActive chapter\n\n95\n\nof\n\n513\n\nSections\n\nAttention Complexity\n\nSections in this chapter\n\n11\n\nCh.\n\n95\n\nAttention Complexity\n\n1\n\n/\n\n11\n\nPart\n\n13\n\nof\n\n67\n\n·\n\nSelf-Attention\n\nChapter\n\n95\n\nAttention Complexity\n\nReading the full chapter · 11 sections · 62 min\n\n11 sections · 62 min\n\nBrowse the book\n\nAll 11 sections · 62 min read\n\nTrack your reading progress\n\nSign in\n\nto mark sections as read.\n\nReading settings\n\nDefinitions, links & notes\n\nDefinitions\n\nChoose how many terms have tooltips.\n\nBeginner\n\nIntermediate\n\nExpert\n\nOff\n\nArticle links\n\nMake inline references clickable\n\nNotes & comments\n\nOpen notes →\n\nNotes & comments\n\nLeave notes and join the discussion\n\nSelection toolbar\n\nShow comment actions when selecting text. Turn off for the browser menu only.\n\nComment indicators\n\nShow small counts beside annotated passages\n\nPassage highlights\n\nGently shade annotated text selections\n\nAttention Complexity\n\nLink Copied\n\nThe power of\n\nself-attention\n\ncomes with a price. Every token attends to every other token, creating\n\nn\n\n2\n\nn^2\n\npairwise interactions for a sequence of\n\nn\n\nn\n\ntokens. This\n\nquadratic scaling\n\nis both the source of attention's strength and its primary limitation. Understanding the computational and memory costs of attention is essential for working with transformers at scale, choosing appropriate model configurations, and knowing when alternative architectures might be necessary.\n\nThink of it this way: if you have a classroom of 30 students and every student must pass a note to every other student, you need\n\n30\n\n×\n\n30\n\n=\n\n900\n\n30 \\times 30 = 900\n\nnote exchanges. If the class doubles to 60 students, you need\n\n60\n\n×\n\n60\n\n=\n\n3600\n\n60 \\times 60 = 3600\n\nexchanges, four times as many.\n\nSelf-attention\n\nfaces exactly this combinatorial growth with every token in a sequence. At modest sequence lengths, this overhead is affordable. At the scale of entire documents, codebases, or long conversations, it becomes the central engineering challenge of modern language models.\n\nThe quadratic complexity is not an accident or an oversight. It is a direct consequence of what makes attention powerful: every token can consult every other token in a single operation. There are no intermediaries, no bottlenecks from sequential processing, no information that must travel through a chain of steps before reaching its destination. This directness is why transformers capture long-range dependencies so much more effectively than recurrent networks. The cost is that the number of computations grows as the square of the context, rather than linearly.\n\nIn this chapter, we analyze the complexity of attention from multiple angles: time complexity measured in floating-point operations (\n\nFLOPs\n\n), memory requirements for storing\n\nattention weights\n\n, and practical scaling limits. We compare attention to recurrent models and explore why the quadratic cost becomes prohibitive for long sequences. We also survey a range of\n\nefficient attention\n\nvariants, which attempt to preserve the quality of full attention while reducing its computational footprint.\n\nBy the end of this chapter, you will have a precise, quantitative understanding of where the costs come from, which hardware constraints matter most in practice, and how researchers have approached breaking the quadratic barrier. This understanding is not merely academic. It determines which models you can run, which tasks require specialized infrastructure, and which architectural choices are worth the trade-off at a given scale.\n\nThe Quadratic Bottleneck\n\nLink Copied\n\nSelf-attention\n\n's computational cost is best understood not as a formula but as a structural property of the mechanism itself. Before we count operations, it helps to ask: why is a quadratic cost inevitable here, and is there any way around it?\n\nThe answer is that full\n\nself-attention\n\nis defined as exhaustive\n\npairwise comparison\n\n. The mechanism works by asking, for every token, \"how relevant is every other token to me right now?\" This question cannot be answered without computing a relevance score between every pair. If you skip any pair, you may miss a critical dependency. A pronoun might refer to a noun fifty tokens back. A closing bracket might need to match an opening bracket hundreds of tokens earlier. The mechanism is designed to handle exactly these cases, and handling them requires examining all pairs. The cost is the price of generality.\n\nTo understand why attention becomes expensive, we need to trace through exactly what happens when\n\nself-attention\n\nprocesses a sequence. The mechanism is elegant but computationally demanding, and the cost comes from a single, fundamental fact: every token must interact with every other token.\n\nImagine you're in a room with\n\nn\n\nn\n\npeople, and everyone needs to have a brief conversation with everyone else. With 10 people, that's\n\n10\n\n×\n\n10\n\n=\n\n100\n\n10 \\times 10 = 100\n\nconversations. With 100 people, it's\n\n100\n\n×\n\n100\n\n=\n\n10\n\n,\n\n000\n\n100 \\times 100 = 10,000\n\nconversations. The number of interactions grows as the square of the group size.\n\nSelf-attention\n\nfaces exactly this scaling challenge.\n\nThe quadratic cost follows from the requirement to evaluate all pairwise relevances exactly. There is no clever algorithm that evaluates all pairwise relevances in fewer than\n\nO\n\n(\n\nn\n\n2\n\n)\n\nO(n^2)\n\nsteps while remaining exact. Algorithms that claim\n\nlinear attention\n\ncomplexity always involve an approximation: they find a way to avoid computing all pairs exactly, at some cost to expressiveness or accuracy. This distinction between exact and approximate attention is a recurring theme in the efficiency literature, and understanding the quadratic baseline is essential for evaluating those trade-offs.\n\nVisualizations\n\nOut [\n\n3\n\n]\n\nCollapse\n\nExpand\n\nn=8: 64 interactions\n\nn=16: 256 interactions\n\nn=32: 1024 interactions\n\nThe Three-Stage Computation Pipeline\n\nLink Copied\n\nSelf-attention\n\nproceeds through three distinct operations, each contributing to the overall computational cost. These three stages correspond exactly to the formula you have seen before in this book, but here we examine them through the lens of cost rather than function. Each stage has a well-defined computational profile, and understanding them separately makes the total complexity easy to build up from first principles.\n\nThe three stages are:\n\nComputing attention scores\n\n: Each token asks \"how relevant is every other token to me?\" This requires comparing all\n\nn\n\nn\n\ntokens against all\n\nn\n\nn\n\ntokens, producing an\n\nn\n\n×\n\nn\n\nn \\times n\n\ngrid of relevance scores.\n\nApplying\n\nsoftmax\n\n: The raw scores are converted into proper\n\nattention weights\n\nthat sum to 1, allowing us to interpret them as a probability distribution. This normalizes along each row of the score matrix.\n\nComputing outputs\n\n: Each token gathers information from all other tokens, weighted by the attention scores, to produce its contextual representation. This is a weighted sum over value vectors.\n\nThe first and third steps are where the quadratic cost emerges. Step two is also quadratic, but it is dominated by the other two when the\n\nmodel dimension\n\nis large. Let's examine each stage carefully, counting operations precisely.\n\nStage 1: Computing Attention Scores\n\nLink Copied\n\nThe heart of\n\nself-attention\n\nis measuring pairwise relevance between tokens. Given a sequence of\n\nn\n\nn\n\ntokens, we need to compute how strongly each token should attend to every other token. This is done by comparing query vectors against key vectors using the dot product. You can think of the query as a question and the key as an index: the dot product measures how well a token's question matches another token's index entry.\n\nThe reason we use a matrix multiplication here, rather than computing each score individually in a loop, is efficiency. Modern hardware, especially GPUs and TPUs, is designed to execute large matrix multiplications at peak throughput. Ex"
+    }
+  ],
+  "findings_excerpt": [
+    {
+      "claim": "Symmetric dot-product attention reduces trainable parameters and training steps before convergence when applied to BERT-like models.",
+      "evidence": "When applied to the pre-training of BERT-like models, this new symmetric attention mechanism reaches a score of 79.36 on the GLUE benchmark against 78.74 for the traditional implementation, leads to a reduction of 6% in the number of trainable parameters, and reduces the number of training steps required before convergence by half.",
+      "source_ids": [
+        "REF_5"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "Principal Components Analysis via the Generalized Hebbian Algorithm can be integrated to enforce diversification between attention heads.",
+      "evidence": "In order to eliminate heads that capture redundant information, we propose the integration of principal components analysis (PCA) via the Generalized Hebbian Algorithm (GHA) as external knowledge into a constrained optimization algorithm called DEACON (DivErsifying Attention with CONstraints) in order to enforce diversification between different heads.",
+      "source_ids": [
+        "REF_6"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "Multi-head attention memory usage is higher because it stores H sets of Q, K, and V matrices.",
+      "evidence": "| Memory Usage | Higher (stores H sets of Q, K, V matrices) | Lower (single set of matrices) |",
+      "source_ids": [
+        "REF_8"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "The proposed DEACON algorithm integrates principal components analysis (PCA) via the Generalized Hebbian Algorithm (GHA) to enforce diversification between different attention heads in the Transformer model.",
+      "evidence": "In order to eliminate heads that capture redundant information, we propose the integration of principal components analysis (PCA) via the Generalized Hebbian Algorithm (GHA) as external knowledge into a constrained optimization algorithm called DEACON (DivErsifying Attention with CONstraints) in order to enforce diversification between different heads.",
+      "source_ids": [
+        "REF_6"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "Applying a symmetric dot-product attention mechanism to BERT pre-training improves GLUE score, reduces trainable parameters, and cuts convergence steps in half.",
+      "evidence": "When applied to the pre-training of BERT-like models, this new symmetric attention mechanism reaches a score of 79.36 on the GLUE benchmark against 78.74 for the traditional implementation, leads to a reduction of 6% in the number of trainable parameters, and reduces the number of training steps required before convergence by half.",
+      "source_ids": [
+        "REF_5"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "The Learnable Multi-Scale Wavelet Transformer (LMWT) replaces standard dot-product attention with a learnable multi-scale Haar wavelet transform module to capture local details and global context efficiently.",
+      "evidence": "This paper introduces the Learnable Multi-Scale Wavelet Transformer (LMWT), a novel architecture that replaces the standard dot-product self-attention with a learnable multi-scale Haar wavelet transform module. Leveraging the intrinsic multi-resolution properties of wavelets, the LMWT efficiently captures both local details and global context.",
+      "source_ids": [
+        "REF_2"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "Multi-head attention computational complexity is O(H n^2 d) whereas single-head attention complexity is O(n^2 d).",
+      "evidence": "Computational Complexity | O(H n² d), where H = number of heads, n = sequence length, d = dimension | O(n² d)",
+      "source_ids": [
+        "REF_8"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "The computational complexity of standard self-attention scales quadratically with the input sequence length, creating challenges for processing very long sequences.",
+      "evidence": "However, the computational complexity of self-attention, scaling quadratically with input sequence length, presents significant challenges for processing very long sequences or operating under resource constraints.",
+      "source_ids": [
+        "REF_2"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "Multi-head attention has a computational complexity of O(H n^2 d), where H is the number of heads, n is the sequence length, and d is the dimension.",
+      "evidence": "Computational Complexity | O(H n² d), where H = number of heads, n = sequence length, d = dimension",
+      "source_ids": [
+        "REF_8"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "Single-head attention has a computational complexity of O(n^2 d).",
+      "evidence": "O(n² d)",
+      "source_ids": [
+        "REF_8"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "The Learnable Multi-Scale Wavelet Transformer (LMWT) replaces standard dot-product self-attention with a learnable multi-scale Haar wavelet transform module to achieve linear scaling.",
+      "evidence": "This paper introduces the Learnable Multi-Scale Wavelet Transformer (LMWT), a novel architecture that replaces the standard dot-product self-attention with a learnable multi-scale Haar wavelet transform module. Leveraging the intrinsic multi-resolution properties of wavelets, the LMWT efficiently captures both local details and global context.",
+      "source_ids": [
+        "REF_2"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "Vaswani et al. proposed multi-head attention, improving performance on machine translation and laying the groundwork for transformer dominance in NLP.",
+      "evidence": "The breakthrough came when Vaswani et al. proposed multi-head attention, which not only improved performance on benchmark tasks like machine translation but also laid the groundwork for the transformer architecture’s dominance in NLP.",
+      "source_ids": [
+        "REF_8"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "The heart of self-attention is measuring pairwise relevance between tokens, computed by comparing query vectors against key vectors using the dot product.",
+      "evidence": "The heart of self-attention is measuring pairwise relevance between tokens. Given a sequence of n n tokens, we need to compute how strongly each token should attend to every other token. This is done by comparing query vectors against key vectors using the dot product.",
+      "source_ids": [
+        "REF_16"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "The softmax function exponentiates each raw score and normalizes within each row to convert arbitrary scores into a valid probability distribution.",
+      "evidence": "The softmax function accomplishes this by exponentiating each score and normalizing within each row.",
+      "source_ids": [
+        "REF_16"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "Generalized Hebbian Algorithm (Sanger's rule) can be used to implement PCA as a feed-forward neural network for training.",
+      "evidence": "PCA can be implemented as a feed-forward neural network by utilizing the Generalized Hebbian Algorithm (GHA), also known in the literature as Sanger’s rule",
+      "source_ids": [
+        "REF_6"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "BERT excels in tasks requiring a deep understanding of the context.",
+      "evidence": "BERT is strong in excelling in tasks requiring a deep understanding of the context.",
+      "source_ids": [
+        "REF_11"
+      ],
+      "confidence_score": 0.95
+    },
+    {
+      "claim": "GPT is excellent for tasks such as text generation, translation, and creative writing.",
+      "evidence": "GPT is excellent for tasks such as text generation, translation and creative writing.",
+      "source_ids": [
+        "REF_11"
+      ],
+      "confidence_score": 0.95
+    },
+    {
+      "claim": "T5 uses a text-to-text framework that simplifies task-specific architectures, making it easy to perform different NLP tasks.",
+      "evidence": "While the strengths of T5 is text-to-text framework by simplifying the taskspecific architectures, making it easy to perform different NLP tasks.",
+      "source_ids": [
+        "REF_11"
+      ],
+      "confidence_score": 0.95
+    },
+    {
+      "claim": "The T5 transformer records the highest scores in ROUGE-1, ROUGE-2, ROUGE-L, and ROUGE-Lsum, surpassing GPT, BART, and PEGASUS across all ROUGE metrics in news summarization.",
+      "evidence": "The T5 transformer records the highest scores of 35.12, 22.75, 32.82, and 28.59 in ROUGE-1, ROUGE-2, ROUGE-L, and ROUGE-Lsum respectively, surpassing GPT, BART, and PEGASUS across all ROUGE metrics.",
+      "source_ids": [
+        "REF_15"
+      ],
+      "confidence_score": 1.0
+    },
+    {
+      "claim": "Transformer models excel in processing sequential data through self-attention mechanisms that capture long-range dependencies and contextual relationships within text.",
+      "evidence": "Transformers excel in processing sequential data through self-attention mechanisms that capture long-range dependencies and contextual relationships within text.",
+      "source_ids": [
+        "REF_13"
+      ],
+      "confidence_score": 1.0
+    }
+  ],
+  "report": "# Tổng quan về cơ chế Attention và kiến trúc Transformer trong xử lý ngôn ngữ tự nhiên\n\n## 1. Tóm tắt Điều hành\n\nKiến trúc Transformer và cơ chế self-attention đã trở thành nền tảng thống trị trong lĩnh vực xử lý ngôn ngữ tự nhiên nhờ khả năng xử lý dữ liệu tuần tự, nắm bắt các phụ thuộc tầm xa và mối quan hệ ngữ cảnh trong văn bản [^REF_13]. Trọng tâm của self-attention là đo lường mức độ liên quan từng đôi một (pairwise relevance) giữa các token bằng cách so sánh các véc-tơ truy vấn (query vectors) với các véc-tơ khóa (key vectors) sử dụng tích vô hướng (dot product) [^REF_16]. Bước đột phá với cơ chế multi-head attention do Vaswani và cộng sự đề xuất không chỉ cải thiện hiệu suất trên các tác vụ chuẩn như dịch máy mà còn đặt nền móng cho sự phát triển của các mô hình hiện đại . \n\nTuy nhiên, các biến thể kiến trúc và cơ chế tập trung (attention mechanisms) đối mặt với các thách thức đáng kể về độ phức tạp tính toán. Cụ thể, độ phức tạp tính toán của self-attention chuẩn tăng theo tỷ lệ bình phương ($O(n^2 d)$ đối với single-head attention và $O(H n^2 d)$ đối vớimulti-head attention), gây khó khăn khi xử lý các chuỗi quá dài hoặc khi hoạt động dưới các ràng buộc tài nguyên . Bên cạnh đó, mức tiêu thụ bộ nhớ của multi-head attention cao hơn do phải lưu trữ $H$ tập hợp ma trận $Q$, $K$ và $V$ . Để khắc phục những hạn chế này, các nghiên cứu gần đây đã đề xuất nhiều cải tiến như cơ chế *symmetric dot-product attention* giúp giảm tham số và bước hội tụ , mô hình *Learnable Multi-Scale Wavelet Transformer (LMWT)* thay thế tích vô hướng tiêu chuẩn bằng biến đổi sóng con Haar đa tỷ lệ , hay thuật toán *DEACON* sử dụng Phân tích Thành phần Chính (PCA) qua Thuật toán Hebbian Tổng quát (GHA) nhằm giảm thiểu thông tin dư thừa giữa các đầu (heads) attention [^REF_6]. \n\nBên cạnh các cơ chế cốt lõi, việc so sánh các mô hình biến thể dựa trên nền tảng Transformer như BERT, GPT và T5 cho thấy mỗi mô hình sở hữu những ưu thế riêng biệt cho các tác vụ đặc thù [^REF_11]. Trong khi BERT mạnh về các tác vụ đòi hỏi sự hiểu biết sâu sắc về ngữ cảnh [^REF_11], GPT xuất sắc trong việc sinh văn bản, dịch thuật và viết sáng tạo [^REF_11], thì T5 sử dụng khung văn bản-sang-văn bản (text-to-text) giúp đơn giản hóa các kiến trúc chuyên biệt cho từng tác vụ [^REF_11] và ghi nhận các điểm số cao nhất trong các chỉ số ROUGE-1, ROUGE-2, ROUGE-L và ROUGE-Lsum, vượt qua cả GPT, BART và PEGASUS trong các bài toán tóm tắt tin tức [^REF_15].\n\n## 2. Bối cảnh & Cơ sở Lý thuyết\n\nCơ chế self-attention và kiến trúc Transformer hình thành dựa trên nền tảng giải quyết các bài toán xử lý chuỗi và dịch máy . Trọng tâm của self-attention là đo lường mức độ liên quan từng đôi một giữa các token trong một chuỗi gồm $n$ token [^REF_16]. Quá trình này được thực hiện bằng cách so sánh các véc-tơ truy vấn (query vectors) với các véc-tơ khóa (key vectors) thông qua phép tính tích vô hướng (dot product) [^REF_16]. Sau đó, hàm softmax được ứng dụng để lũy thừa hóa từng điểm số và chuẩn hóa bên trong mỗi hàng, biến đổi các điểm số tùy ý thành một phân phối xác suất hợp lệ [^REF_14]. \n\nBước đột phá lớn trong lĩnh vực này xuất phát từ đề xuất multi-head attention của Vaswani và cộng sự, qua đó cải thiện hiệu suất trên các tác vụ chuẩn như dịch máy và định hình sự thống trị của kiến trúc Transformer trong xử lý ngôn ngữ tự nhiên . Các mô hình Transformer dựa trên nền tảng này vượt trội trong việc xử lý dữ liệu tuần tự nhờ các cơ chế attention có khả năng nắm bắt các phụ thuộc tầm xa và mối quan hệ ngữ cảnh trong văn bản [^REF_13]. \n\nMặc dù có hiệu năng cao, kiến trúc tiêu chuẩn gặp phải các vấn đề về chi phí tính toán khi độ phức tạp của self-attention mở rộng theo tỷ lệ bình phương so với chiều dài chuỗi đầu vào, gây ra những thách thức lớn khi xử lý các chuỗi rất dài hoặc khi vận hành trong điều kiện hạn chế tài nguyên . Về mặt cấu trúc, multi-head attention có mức sử dụng bộ nhớ cao hơn vì phải lưu trữ $H$ tập hợp các ma trận $Q$, $K$ và $V$, trong khi attention đơn đầu (single-head attention) chỉ lưu trữ một tập hợp ma trận duy nhất . \n\n## 3. Phân tích Chuyên sâu & Ma trận So sánh\n\nĐể giải quyết các bài toán tối ưu hóa và hiệu năng, nhiều biến thể và cải tiến đã được nghiên cứu và áp dụng cho kiến trúc Transformer [^REF_6]. \n\n* **Cải tiến Attention:** \n * Cơ chế *symmetric dot-product attention* khi ứng dụng vào việc tiền huấn luyện các mô hình dạng BERT giúp giảm 6% số lượng tham số huấn luyện, giảm một nửa số bước huấn luyện cần thiết trước khi hội tụ, đồng thời đạt điểm số 79.36 trên bộ chuẩn benchmark GLUE so với mức 78.74 của phương pháp triển khai truyền thống .\n * Thuật toán DEACON (DivErsifying Attention with CONstraints) tích hợp phân tích thành phần chính (PCA) thông qua Thuật toán Hebbian Tổng quát (GHA) — còn được biết đến trong văn học là quy tắc Sanger — như một tri thức ngoại vi để loại bỏ các đầu (heads) thu thập thông tin dư thừa và ép buộc sự đa dạng hóa giữa các đầu attention khác nhau trong mô hình Transformer [^REF_6]. GHA cho phép thực hiện PCA dưới dạng một mạng neural nơ-ron chuyển tiếp (feed-forward) [^REF_6].\n * Kiến trúc *Learnable Multi-Scale Wavelet Transformer (LMWT)* thay thế phép tự chú ý tích vô hướng chuẩn (standard dot-product self-attention) bằng một mô-đun biến đổi sóng con Haar đa tỷ lệ có thể học được (learnable multi-scale Haar wavelet transform module) . Nhờ tận dụng các thuộc tính đa độ phân giải nội tại của sóng con, LMWT nắm bắt hiệu quả cả chi tiết cục bộ lẫn ngữ cảnh toàn cục .\n\n* **Đặc tính của các biến thể mô hình Transformer (BERT, GPT, T5):**\n * **BERT:** Thể hiện sức mạnh vượt trội trong các tác vụ đòi hỏi sự thấu hiểu sâu sắc về ngữ cảnh [^REF_11].\n * **GPT:** Thể hiện tính xuất sắc trong các tác vụ sinh văn bản (text generation), dịch thuật (translation) và viết sáng tạo (creative writing) [^REF_11].\n * **T5:** Sử dụng khung văn bản-sang-văn bản (text-to-text) nhằm đơn giản hóa các kiến trúc chuyên biệt cho từng tác vụ, tạo sự thuận lợi khi thực hiện các tác vụ xử lý ngôn ngữ tự nhiên khác nhau [^REF_11]. Trong các bài toán tóm tắt tin tức, T5 đạt các điểm số cao nhất với ROUGE-1 đạt 35.12, ROUGE-2 đạt 22.75, ROUGE-L đạt 32.82 và ROUGE-Lsum đạt 28.59, vượt qua cả GPT, BART và PEGASUS trên mọi chỉ số ROUGE [^REF_15].\n\n### Ma trận so sánh các cơ chế và mô hình Transformer\n\n| Khía cạnh / Mô hình / Cơ chế | Đặc điểm kỹ thuật / Độ phức tạp / Hiệu suất | Nguồn trích dẫn |\n| :--- | :--- | :--- |\n| **Multi-Head Attention (MHA)** | Độ phức tạp tính toán: $O(H n^2 d)$ (với $H$ là số lượng đầu, $n$ là chiều dài chuỗi, $d$ là chiều không gian); Sử dụng bộ nhớ cao hơn (lưu trữ $H$ tập ma trận $Q, K, V$) | |\n| **Single-Head Attention** | Độ phức tạp tính toán: $O(n^2 d)$; Sử dụng bộ nhớ thấp hơn (lưu trữ một tập ma trận duy nhất) | |\n| **Symmetric Dot-Product Attention** | Giảm 6% tham số huấn luyện, giảm một nửa số bước hội tụ, đạt điểm GLUE 79.36 (so với 78.74 của bản truyền thống) khi áp dụng cho mô hình dạng BERT | |\n| **Learnable Multi-Scale Wavelet Transformer (LMWT)** | Thay thế dot-product self-attention bằng mô-đun biến đổi sóng con Haar đa tỷ lệ học được để nắm bắt chi tiết cục bộ và ngữ cảnh toàn cục | |\n| **BERT** | Mạnh trong các tác vụ yêu cầu hiểu biết sâu về ngữ cảnh | [^REF_11] |\n| **GPT** | Xuất sắc trong sinh văn bản, dịch thuật và viết sáng tạo | [^REF_11] |\n| **T5** | Khung text-to-text đơn giản hóa kiến trúc; đạt điểm số cao nhất trên mọi chỉ số ROUGE (ROUGE-1: 35.12, ROUGE-2: 22.75, ROUGE-L: 32.82, ROUGE-Lsum: 28.59) vượt qua GPT, BART, PEGASUS trong tóm tắt tin tức | [^REF_11][^REF_15] |\n\n## 4. Hạn chế, Mâu thuẫn & Khoảng trống Nghiên cứu\n\nDựa trên các tài liệu được tổng hợp, các hạn chế và thách thức kỹ thuật chính bao gồm:\n* **Độ phức tạp tính toán và giới hạn bộ nhớ:** Độ phức tạp của self-attention chuẩn mở rộng theo tỷ lệ bình phương ($O(n^2 d)$ hoặc $O(H n^2 d)$), tạo ra rào cản lớn khi xử lý các chuỗi văn bản rất dài hoặc khi hệ thống vận hành dưới các ràng buộc nghiêm ngặt về tài nguyên tính toán . Thêm vào đó, multi-head attention đòi hỏi dung lượng bộ nhớ lớn để lưu trữ nhiều tập hợp ma trận truy vấn, khóa và giá trị khác nhau ($H$ bộ $Q, K, V$) .\n* **Hiện tượng dư thừa thông tin giữa các đầu attention:** Các đầu attention trong mô hình chuẩn có xu hướng nắm bắt thông tin trùng lặp, đòi hỏi các giải pháp can thiệp ràng buộc như thuật toán DEACON để thúc đẩy tính đa dạng [^REF_6].\n* **Khoảng trống nghiên cứu:** Các nguồn dữ liệu hiện tại tập trung nhiều vào việc tinh chỉnh hiệu suất trên các bộ benchmark tiêu chuẩn (như GLUE hoặc ROUGE trong tóm tắt văn bản) và cải tiến mô-đun attention (như LMWT hay symmetric attention) [^REF_15].\n\n## 5. Tài liệu Tham khảo\n\n- : Andrew Kiruluta, Priscilla Burity, Samantha Williams, \"Learnable Multi-Scale Wavelet Transformer: A Novel Alternative to Self-Attention\", 2025, 10.48550/arXiv.2504.08801.\n- : M. Courtois, Malte Ostendorff, Leonhard Hennig, Georg Rehm, \"Symmetric Dot-Product Attention for Efficient Training of BERT Language Models\", 2024, 10.48550/arXiv.2406.06366.\n- [^REF_6]: Unknown, \"Diversifying Multi-Head Attention in the Transformer Model\", n.d., https://www.mdpi.com/2504-4990/6/4/126.\n- : Unknown, \"How Multi-Head vs Single-Head Attention Performance Comparison Shapes Modern AI Efficiency\", n.d., https://testing-intranet.capito.eu/attention-mechanisms.\n- [^REF_11]: Zaki Muhammad Zayyanu, \"Revolutionising Translation Technology: A Comparative Study of Variant Transformer Models - BERT, GPT, and T5\", 2024, 10.5121/cseij.2024.14302.\n- [^REF_13]: Rupal Chaudhari, \"Performance Analysis of Transformer Based Models for Automatic Short Answer Grading\", 2025, 10.52783/jisem.v10i51s.10392.\n- [^REF_15]: Charles Munyao Muia, A. Oirere, R. Ndung'u, \"A Comparative Study of Transformer-based Models for Text Summarization of News Articles\", 2024, 10.30534/ijatcse/2024/011322024.\n- [^REF_16]: Unknown, \"Attention Complexity: Quadratic Scaling, Memory Limits - Interactive\", n.d., https://mbrenndoerfer.com/writing/attention-complexity-quadratic-scaling-memory-efficient-transformers.",
+  "errors": [],
+  "judge": null
+}

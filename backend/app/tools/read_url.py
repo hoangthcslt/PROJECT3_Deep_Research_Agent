@@ -22,6 +22,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.models.schemas import WebScrapeResult
+from app.tools.cache import get_cached_search, set_cached_search
 
 logger = logging.getLogger(__name__)
 
@@ -105,14 +106,15 @@ async def read_url(
     max_bytes: int = _DEFAULT_MAX_BYTES,
     timeout_seconds: float = 15.0,
     client: httpx.AsyncClient | None = None,
+    use_cache: bool | None = None,
 ) -> WebScrapeResult:
     """
     Fetch and sanitize web page content into clean text for LLM consumption.
-    Validates against SSRF before connecting and after each redirect.
+    Validates against SSRF before connecting (and before cache lookup) and after each redirect.
     """
     now = datetime.now(UTC).isoformat()
 
-    # Initial SSRF check
+    # Initial SSRF check (ALWAYS runs before cache lookup)
     try:
         validate_url_safety(url)
     except (SSRFProtectionError, ValueError) as exc:
@@ -123,6 +125,19 @@ async def read_url(
             full_text="",
             extracted_date=now,
         )
+
+    cache_enabled = (client is None) if use_cache is None else use_cache
+    if cache_enabled:
+        cached = get_cached_search("read_url", url, max_age_seconds=86400)
+        if cached and isinstance(cached, list) and isinstance(cached[0], dict):
+            entry = cached[0]
+            logger.debug("read_url cache hit for %s", url)
+            return WebScrapeResult(
+                url=url,
+                title=str(entry.get("title") or "Untitled"),
+                full_text=str(entry.get("full_text") or ""),
+                extracted_date=str(entry.get("extracted_date") or now),
+            )
 
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MowsisDeepResearchAgent/1.0",
@@ -181,6 +196,13 @@ async def read_url(
         else:
             async with httpx.AsyncClient() as default_client:
                 title, clean_text = await _fetch(default_client)
+
+        if cache_enabled and clean_text:
+            set_cached_search(
+                "read_url",
+                url,
+                [{"title": title, "full_text": clean_text, "extracted_date": now}],
+            )
 
         return WebScrapeResult(
             url=url,

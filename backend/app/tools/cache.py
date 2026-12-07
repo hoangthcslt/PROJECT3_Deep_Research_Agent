@@ -20,6 +20,8 @@ _CACHE_DIR = Path(__file__).resolve().parent.parent.parent / ".cache"
 _CACHE_DIR.mkdir(parents=True, exist_ok=True)
 _DEFAULT_CACHE_DB = _CACHE_DIR / "search_cache.sqlite"
 _CACHE_DB: Path | str = _DEFAULT_CACHE_DB
+_DEFAULT_EMBEDDING_CACHE_DB = _CACHE_DIR / "embedding_cache.sqlite"
+_EMBEDDING_CACHE_DB: Path | str = _DEFAULT_EMBEDDING_CACHE_DB
 
 
 def _get_connection() -> sqlite3.Connection:
@@ -87,3 +89,101 @@ def set_cached_search(
             )
     except Exception as exc:
         logger.debug("Failed to write search cache for %s: %s", key, exc)
+
+
+# ── Persistent SQLite Embedding Cache (content-addressed by SHA-256) ──
+
+
+def _get_embedding_connection() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(_EMBEDDING_CACHE_DB))
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS embedding_cache (
+            cache_key TEXT PRIMARY KEY,
+            model TEXT NOT NULL,
+            dimension INTEGER NOT NULL,
+            task_type TEXT NOT NULL,
+            vector_json TEXT NOT NULL,
+            created_at REAL NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    return conn
+
+
+def _make_embedding_key(model: str, dimension: int, task_type: str, text: str) -> str:
+    raw = f"{model}:{dimension}:{task_type}:{text}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def get_cached_embeddings(
+    model: str,
+    dimension: int,
+    task_type: str,
+    texts: list[str],
+    max_age_seconds: float = 86400 * 30,  # 30 days TTL
+) -> dict[int, list[float]]:
+    """Return mapping `{index: vector}` for texts already cached in SQLite."""
+    if not texts:
+        return {}
+    keys = [_make_embedding_key(model, dimension, task_type, t) for t in texts]
+    unique_keys = list(set(keys))
+    found_by_key: dict[str, list[float]] = {}
+    now = time.time()
+    try:
+        with _get_embedding_connection() as conn:
+            # Query in batches of 200 to stay well under SQLite variable limits
+            for i in range(0, len(unique_keys), 200):
+                batch_keys = unique_keys[i : i + 200]
+                placeholders = ",".join("?" for _ in batch_keys)
+                cur = conn.execute(
+                    f"SELECT cache_key, vector_json, created_at FROM embedding_cache WHERE cache_key IN ({placeholders})",  # noqa: S608
+                    batch_keys,
+                )
+                for ckey, vec_json, created_at in cur.fetchall():
+                    if now - created_at <= max_age_seconds:
+                        vec = json.loads(vec_json)
+                        if isinstance(vec, list) and len(vec) == dimension:
+                            found_by_key[ckey] = vec
+    except Exception as exc:
+        logger.debug("Failed to read embedding cache: %s", exc)
+        return {}
+
+    return {idx: found_by_key[k] for idx, k in enumerate(keys) if k in found_by_key}
+
+
+def set_cached_embeddings(
+    model: str,
+    dimension: int,
+    task_type: str,
+    texts: list[str],
+    vectors: list[list[float]],
+) -> None:
+    """Persist computed embedding vectors into SQLite cache."""
+    if not texts or len(texts) != len(vectors):
+        return
+    now = time.time()
+    rows = [
+        (
+            _make_embedding_key(model, dimension, task_type, text),
+            model,
+            dimension,
+            task_type,
+            json.dumps(vec),
+            now,
+        )
+        for text, vec in zip(texts, vectors, strict=True)
+    ]
+    try:
+        with _get_embedding_connection() as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO embedding_cache
+                (cache_key, model, dimension, task_type, vector_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+    except Exception as exc:
+        logger.debug("Failed to write embedding cache: %s", exc)

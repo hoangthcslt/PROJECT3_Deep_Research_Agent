@@ -1,0 +1,212 @@
+{
+  "CLM_01": {
+    "tc_id": "TC09",
+    "run_index": 1,
+    "claim": "The H100 has lower throughput than the H200 and Blackwell at maximum power.",
+    "judge_label": 0,
+    "judge_rationale": "The H200 vs H100 comparison at 700 W is supported, but the claim of lower throughput than Blackwell at maximum power is not backed by REF_2, and the REF_4 comparison does not concern maximum power."
+  },
+  "CLM_02": {
+    "tc_id": "TC07",
+    "run_index": 1,
+    "claim": "Enterprise RAG adoption is largely experimental, with GPT-based models and standard retrieval frameworks such as FAISS or Elasticsearch.",
+    "judge_label": 1,
+    "judge_rationale": "F17 supports this."
+  },
+  "CLM_03": {
+    "tc_id": "TC08",
+    "run_index": 1,
+    "claim": "The cost advantage derives from the MLA architecture and auxiliary-loss-free load balancing.",
+    "judge_label": 0,
+    "judge_rationale": "Context says no single trick explains the model and lists many contributors such as FP8 and DualPipe; attributing cost optimization to just these two is not directly supported."
+  },
+  "CLM_04": {
+    "tc_id": "TC05",
+    "run_index": 1,
+    "claim": "Blood flow is modeled using the Navier-Stokes equations in traditional fluid mechanics.",
+    "judge_label": 0,
+    "judge_rationale": "REF_16 addresses unsteady 3D Navier-Stokes in a unit cube, not blood flow modeling."
+  },
+  "CLM_05": {
+    "tc_id": "TC09",
+    "run_index": 1,
+    "claim": "At 700 W, the H200 reaches 2,418 tokens/s for inference versus 2,191 tokens/s for the H100.",
+    "judge_label": 1,
+    "judge_rationale": "F4 gives these figures."
+  },
+  "CLM_06": {
+    "tc_id": "TC05",
+    "run_index": 1,
+    "claim": "Incomplete clinical data forces models to rely on assumptions, potentially degrading predictive fidelity of rupture-risk metrics such as WSS and OSI.",
+    "judge_label": 0,
+    "judge_rationale": "REF_10 does not state this; it is an extrapolation."
+  },
+  "CLM_07": {
+    "tc_id": "TC06",
+    "run_index": 1,
+    "claim": "Vietnamese startups are shifting toward a compliance-by-design model to reduce legal risk and heavy penalties.",
+    "judge_label": 0,
+    "judge_rationale": "The context does not state that Vietnamese startups are shifting to compliance-by-design; this is an inference by the report (REF_15 mentions the term only for medical AI)."
+  },
+  "CLM_08": {
+    "tc_id": "TC08",
+    "run_index": 1,
+    "claim": "DeepSeek's report disclosed high-level training scale but not a fully reproducible data pipeline or comprehensive training dataset transparency.",
+    "judge_label": 1,
+    "judge_rationale": "F12 states the lack of a fully reproducible data pipeline."
+  },
+  "CLM_09": {
+    "tc_id": "TC01",
+    "run_index": 1,
+    "claim": "TAMAS demonstrates that multi-agent LLM systems are highly susceptible to adversarial attacks across hundreds of adversarial instances and tool configurations.",
+    "judge_label": 1,
+    "judge_rationale": "F16 and F21 support high vulnerability and 300 adversarial instances across 211 tools."
+  },
+  "CLM_10": {
+    "tc_id": "TC02",
+    "run_index": 1,
+    "claim": "Attention mechanisms compute pairwise similarities between all tokens in the input sequence.",
+    "judge_label": 1,
+    "judge_rationale": "F1/REF_5 states this directly."
+  },
+  "CLM_11": {
+    "tc_id": "TC03",
+    "run_index": 1,
+    "claim": "DPO is computationally efficient, simpler to implement, and faster to train.",
+    "judge_label": 0,
+    "judge_rationale": "REF_4 supports efficiency (F10, F12), but REF_10 is about KL regularization and does not support this."
+  },
+  "CLM_12": {
+    "tc_id": "TC05",
+    "run_index": 1,
+    "claim": "The unsteady PINN with vascular geometry learning is computationally intensive under complex geometries and sensitive to sparse boundary data.",
+    "judge_label": 0,
+    "judge_rationale": "Neither source states this limitation for the REF_10 framework."
+  },
+  "CLM_13": {
+    "tc_id": "TC01",
+    "run_index": 1,
+    "claim": "LangGraph enforces graph-based execution with explicit transition definitions, typed states, and reducers.",
+    "judge_label": 1,
+    "judge_rationale": "F1 and REF_1 describe explicit transitions and typed state with reducers; 'deterministic' is a minor embellishment."
+  },
+  "CLM_14": {
+    "tc_id": "TC07",
+    "run_index": 1,
+    "claim": "Advanced RAG improves accuracy from 32-40% to 66-84% for complex enterprise PDF documents using hierarchical retrieval, query decomposition and multimodal processing, with a limitation of depending on initial parsing quality.",
+    "judge_label": 1,
+    "judge_rationale": "F4/F6 support the numbers and techniques, and F1/F11 support dependence on parsing quality."
+  },
+  "CLM_15": {
+    "tc_id": "TC03",
+    "run_index": 1,
+    "claim": "DPO applies a single preference label to an entire completion, treating a response with one flawed step as wholly chosen or rejected.",
+    "judge_label": 1,
+    "judge_rationale": "F13 and F21 directly state this."
+  },
+  "CLM_16": {
+    "tc_id": "TC07",
+    "run_index": 1,
+    "claim": "RAG-Anything is a comprehensive multimodal integration framework for multi-format documents.",
+    "judge_label": 0,
+    "judge_rationale": "The context gives only RAG-Anything's failure-case analysis and the title 'All-in-One RAG Framework'; it does not describe a comprehensive multi-format integration framework."
+  },
+  "CLM_17": {
+    "tc_id": "TC02",
+    "run_index": 1,
+    "claim": "Kaplan et al. established scaling laws relating performance to compute, parameters, and data; Hoffmann et al. refined them with compute-optimal training considerations.",
+    "judge_label": 1,
+    "judge_rationale": "F8/REF_3 states this."
+  },
+  "CLM_18": {
+    "tc_id": "TC05",
+    "run_index": 1,
+    "claim": "Persistent bottlenecks arise when handling irregular boundaries, sparse point clouds, and multi-scale flow phenomena.",
+    "judge_label": 1,
+    "judge_rationale": "REF_3 discusses failure on high-frequency/multi-scale features, complex boundaries, and point cloud disorder and sparsity."
+  },
+  "CLM_19": {
+    "tc_id": "TC08",
+    "run_index": 1,
+    "claim": "Claude 3.5 Sonnet / GPT-4o training costs are not publicly disclosed in detail and are usually significantly higher.",
+    "judge_label": 0,
+    "judge_rationale": "REF_5 mentions estimated tens to hundreds of millions for comparable closed-source models, but this is not in the extracted findings and the claim is not clearly sourced."
+  },
+  "CLM_20": {
+    "tc_id": "TC09",
+    "run_index": 1,
+    "claim": "The evaluated GPUs include H100, H200 and AMD MI300X power capping scenarios, and the new accelerator architectures aim to overcome performance, throughput and energy efficiency limits.",
+    "judge_label": 0,
+    "judge_rationale": "The power capping evaluation is supported, but the executive summary's framing about new architectures overcoming limits is not stated in REF_2."
+  },
+  "CLM_21": {
+    "tc_id": "TC08",
+    "run_index": 1,
+    "claim": "The minimum decoding deployment unit is 40 nodes (320 GPUs), feasible for large cloud providers but a barrier for small teams.",
+    "judge_label": 1,
+    "judge_rationale": "F11 states this."
+  },
+  "CLM_22": {
+    "tc_id": "TC04",
+    "run_index": 1,
+    "claim": "Milvus supports HNSW, IVF_FLAT and DiskANN indexing, while Qdrant primarily relies on HNSW variants.",
+    "judge_label": 1,
+    "judge_rationale": "F3 and F4 support both statements."
+  },
+  "CLM_23": {
+    "tc_id": "TC10",
+    "run_index": 1,
+    "claim": "Traditional attention models suffer memory growth quadratic in sequence length, O(N^2), while Mamba's memory consumption grows linearly, O(N).",
+    "judge_label": 1,
+    "judge_rationale": "F2 supports linear versus quadratic memory scaling."
+  },
+  "CLM_24": {
+    "tc_id": "TC04",
+    "run_index": 1,
+    "claim": "Qdrant integrates memory-mapped files with TurboQuant and scalar quantization to reduce memory footprint.",
+    "judge_label": 1,
+    "judge_rationale": "F21 (REF_9) gives memory-mapped files and quantization; F4 gives TurboQuant. The citation is REF_4 but the content is supported in context."
+  },
+  "CLM_25": {
+    "tc_id": "TC03",
+    "run_index": 1,
+    "claim": "DPO reparameterizes the reward function in terms of the optimal policy and the reference model, bypassing actor-critic architectures.",
+    "judge_label": 0,
+    "judge_rationale": "REF_9's abstract only says DPO is equivalent to RLHF under reverse KL; the reparameterization is not stated, though F9 supports bypassing policy/value networks via REF_3/4."
+  },
+  "CLM_26": {
+    "tc_id": "TC06",
+    "run_index": 1,
+    "claim": "Translating EU AI Act obligations into testable requirements calls for advanced methodologies in Requirements Engineering.",
+    "judge_label": 1,
+    "judge_rationale": "F26 and REF_12 abstract state obligations must be translated into testable, auditable requirements in RE, and that organizations lack systematic processes."
+  },
+  "CLM_27": {
+    "tc_id": "TC06",
+    "run_index": 1,
+    "claim": "Vietnamese startups such as Vuihoc and VSEC have proactively begun reviewing applications, assessing risks, and preparing core criteria like risk classification, transparency, and data security.",
+    "judge_label": 1,
+    "judge_rationale": "F5, F6, F7 confirm Vuihoc and VSEC are reviewing products, assessing risks, and focusing on risk classification, transparency/labeling, and data protection."
+  },
+  "CLM_28": {
+    "tc_id": "TC03",
+    "run_index": 1,
+    "claim": "IPO regularizes more aggressively toward the reference model to mitigate DPO's overfitting tendency.",
+    "judge_label": 1,
+    "judge_rationale": "F26 directly supports this."
+  },
+  "CLM_29": {
+    "tc_id": "TC01",
+    "run_index": 1,
+    "claim": "AutoGen can introduce conversational overhead in loops, and CrewAI is less suited for hyper-complex branching or dynamic paths.",
+    "judge_label": 0,
+    "judge_rationale": "The REF_4 evidence contains no stated trade-offs of this kind for AutoGen or CrewAI."
+  },
+  "CLM_30": {
+    "tc_id": "TC05",
+    "run_index": 1,
+    "claim": "PINNs integrate deep neural networks with fundamental governing physical laws.",
+    "judge_label": 1,
+    "judge_rationale": "REF_11 states PINN combines deep neural networks with fundamental principles of physics."
+  }
+}
