@@ -1,0 +1,833 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Mowsis Deep Research Agent API",
+    "description": "Autonomous IT scientific literature survey agent built on FastAPI + LangGraph (10 nodes: 7 cognitive nodes + 3 independent HITL interrupt checkpoints) enforcing 'No Citation, No Claim', SessionBudget hard limits, and real-time WebSocket v1 streaming.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/research/start": {
+      "post": {
+        "tags": [
+          "Research"
+        ],
+        "summary": "Start Research",
+        "description": "POST /api/v1/research/start\nValidate topic safety, create session, and launch LangGraph pipeline as a background task.",
+        "operationId": "start_research_api_v1_research_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/upload-pdf": {
+      "post": {
+        "tags": [
+          "Research"
+        ],
+        "summary": "Upload Pdf",
+        "description": "POST /api/v1/research/upload-pdf\nSafely validate MIME/magic bytes (%PDF-), size (<= 25 MB), sanitize filename,\nand store outside the web root (W5-7).",
+        "operationId": "upload_pdf_api_v1_research_upload_pdf_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_pdf_api_v1_research_upload_pdf_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Upload Pdf Api V1 Research Upload Pdf Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/{session_id}": {
+      "get": {
+        "tags": [
+          "Research"
+        ],
+        "summary": "Get Research Status",
+        "description": "GET /api/v1/research/{session_id} — current status and pending HITL snapshot.",
+        "operationId": "get_research_status_api_v1_research__session_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSessionStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/{session_id}/resume": {
+      "post": {
+        "tags": [
+          "Research"
+        ],
+        "summary": "Resume Research",
+        "description": "POST /api/v1/research/{session_id}/resume\nIdempotent HITL resume supporting both nested `payload` and flat spec 02 fields.",
+        "operationId": "resume_research_api_v1_research__session_id__resume_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchResumeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSessionStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/{session_id}/cancel": {
+      "post": {
+        "tags": [
+          "Research"
+        ],
+        "summary": "Cancel Research",
+        "description": "POST /api/v1/research/{session_id}/cancel — cancel an active or paused session.",
+        "operationId": "cancel_research_api_v1_research__session_id__cancel_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSessionStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/{session_id}/report": {
+      "get": {
+        "tags": [
+          "Research"
+        ],
+        "summary": "Get Research Report",
+        "description": "GET /api/v1/research/{session_id}/report — return synthesized Markdown report & citations.",
+        "operationId": "get_research_report_api_v1_research__session_id__report_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchReportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/{session_id}/graph": {
+      "get": {
+        "tags": [
+          "Research"
+        ],
+        "summary": "Get Knowledge Graph",
+        "description": "GET /api/v1/research/{session_id}/graph\nRetrieve Neo4j knowledge graph subgraph for this session (UC-09, W5-5).\nReturns `{enabled: false}` when ENABLE_NEO4J=false, or 503 if Neo4j is unreachable.",
+        "operationId": "get_knowledge_graph_api_v1_research__session_id__graph_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphDataResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/{session_id}/export": {
+      "get": {
+        "tags": [
+          "Export"
+        ],
+        "summary": "Export Report",
+        "description": "GET /api/v1/research/{session_id}/export?format=md|pdf|bib\nExport the research report or BibTeX references.",
+        "operationId": "export_report_api_v1_research__session_id__export_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(md|pdf|bib)$",
+              "default": "md",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graph/node/{node_id}": {
+      "get": {
+        "tags": [
+          "Graph"
+        ],
+        "summary": "Get Graph Node Detail",
+        "description": "GET /api/v1/graph/node/{node_id}\nRetrieve properties and 1-hop neighbors for a single Knowledge Graph node.",
+        "operationId": "get_graph_node_detail_api_v1_graph_node__node_id__get",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Graph Node Detail Api V1 Graph Node  Node Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Health Check",
+        "description": "Health check endpoint for Docker / load balancer.",
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Body_upload_pdf_api_v1_research_upload_pdf_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "session_id"
+        ],
+        "title": "Body_upload_pdf_api_v1_research_upload_pdf_post"
+      },
+      "GraphDataResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "nodes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "links": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Links"
+          }
+        },
+        "type": "object",
+        "title": "GraphDataResponse",
+        "description": "Response body for GET /api/v1/research/{session_id}/graph"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ResearchReportResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "markdown_content": {
+            "type": "string",
+            "title": "Markdown Content"
+          },
+          "citations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "evaluation_scores": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evaluation Scores"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "status",
+          "markdown_content"
+        ],
+        "title": "ResearchReportResponse",
+        "description": "Response body for GET /api/v1/research/{session_id}/report"
+      },
+      "ResearchResumeRequest": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "description": "'approve', 'modify', 'rewrite', 'cancel'"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload",
+            "description": "Modified plan, approved_source_ids, or rewrite feedback & sections"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
+          "approved_source_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Source Ids"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "sections": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "ResearchResumeRequest",
+        "description": "Request body for POST /api/v1/research/{session_id}/resume (HITL response)"
+      },
+      "ResearchSessionStatusResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "research_question": {
+            "type": "string",
+            "title": "Research Question"
+          },
+          "depth": {
+            "type": "string",
+            "title": "Depth"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "loop_count": {
+            "type": "integer",
+            "title": "Loop Count",
+            "default": 0
+          },
+          "rewrite_count": {
+            "type": "integer",
+            "title": "Rewrite Count",
+            "default": 0
+          },
+          "max_rewrites": {
+            "type": "integer",
+            "title": "Max Rewrites",
+            "default": 2
+          },
+          "tokens_used": {
+            "type": "integer",
+            "title": "Tokens Used",
+            "default": 0
+          },
+          "token_budget": {
+            "type": "integer",
+            "title": "Token Budget",
+            "default": 150000
+          },
+          "coverage_score": {
+            "type": "number",
+            "title": "Coverage Score",
+            "default": 0.0
+          },
+          "pending_interrupt": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Interrupt"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "research_question",
+          "depth",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ResearchSessionStatusResponse",
+        "description": "Response body for GET /api/v1/research/{session_id} and resume/cancel."
+      },
+      "ResearchStartRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 5,
+            "title": "Question",
+            "description": "The research question"
+          },
+          "depth": {
+            "type": "string",
+            "pattern": "^(quick|standard|deep)$",
+            "title": "Depth",
+            "description": "Research depth: 'quick' (1 loop), 'standard' (2 loops), 'deep' (3 loops)",
+            "default": "standard"
+          },
+          "year_from": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2100.0,
+                "minimum": 1950.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year From"
+          },
+          "year_to": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2100.0,
+                "minimum": 1950.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year To"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Urls",
+            "description": "Optional list of URLs for the agent to prioritize reading"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "ResearchStartRequest",
+        "description": "Request body for POST /api/v1/research/start"
+      },
+      "ResearchStartResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "INITIALIZED"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "ResearchStartResponse",
+        "description": "Response body for POST /api/v1/research/start"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Research",
+      "description": "Start, monitor, resume (HITL 1/2/3), cancel, and upload PDFs for research sessions."
+    },
+    {
+      "name": "Export",
+      "description": "Export finalized surveys to Markdown (.md), UTF-8 PDF (.pdf), and BibTeX (.bib)."
+    },
+    {
+      "name": "Graph",
+      "description": "Inspect session-scoped Neo4j Knowledge Graph subgraphs and node neighborhoods."
+    },
+    {
+      "name": "WebSocket",
+      "description": "Real-time v1 event stream with last_event_id replay and heartbeat."
+    },
+    {
+      "name": "Health",
+      "description": "Container and load-balancer liveness probe."
+    }
+  ]
+}

@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
+from app.api.middleware import RateLimitAndSecurityMiddleware
 from app.api.routes.export import router as export_router
 from app.api.routes.graph import router as graph_router
 from app.api.routes.research import router as research_router
@@ -62,10 +63,24 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Mowsis Deep Research Agent API",
-    description="AI-powered research assistant — Plan -> Search -> Read -> Synthesize -> Reflect",
-    version="0.1.0",
+    description=(
+        "Autonomous IT scientific literature survey agent built on FastAPI + LangGraph "
+        "(10 nodes: 7 cognitive nodes + 3 independent HITL interrupt checkpoints) enforcing "
+        "'No Citation, No Claim', SessionBudget hard limits, and real-time WebSocket v1 streaming."
+    ),
+    version="1.0.0",
     lifespan=lifespan,
+    openapi_tags=[
+        {"name": "Research", "description": "Start, monitor, resume (HITL 1/2/3), cancel, and upload PDFs for research sessions."},
+        {"name": "Export", "description": "Export finalized surveys to Markdown (.md), UTF-8 PDF (.pdf), and BibTeX (.bib)."},
+        {"name": "Graph", "description": "Inspect session-scoped Neo4j Knowledge Graph subgraphs and node neighborhoods."},
+        {"name": "WebSocket", "description": "Real-time v1 event stream with last_event_id replay and heartbeat."},
+        {"name": "Health", "description": "Container and load-balancer liveness probe."},
+    ],
 )
+
+# ── Security Headers & API Rate Limiting Middleware (W7-3) ──
+app.add_middleware(RateLimitAndSecurityMiddleware)
 
 # ── CORS Middleware ──
 app.add_middleware(

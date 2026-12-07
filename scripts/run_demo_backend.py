@@ -48,6 +48,11 @@ from app.models.schemas import (
 )
 from app.prompts.planner_v1 import PlannedSubQuestion, PlannerResult
 from app.prompts.reflector_v1 import ReflectorResult, SubQuestionEvaluation
+from app.services.golden_replay import (
+    GoldenReplayLLM,
+    GoldenReplayStore,
+    build_golden_tool_doubles,
+)
 from app.services.llm_service import LLMResult
 from app.services.neo4j_service import neo4j_service
 from app.services.session_runner import session_runner
@@ -335,10 +340,106 @@ def install_demo_doubles(delay_scale: float = 1.0) -> None:
     app.router.lifespan_context = demo_lifespan
 
 
+def install_golden_replay_doubles(
+    delay_scale: float = 0.6,
+    pinned_tc: str | None = None,
+) -> GoldenReplayStore:
+    """
+    Wire W7-4 offline golden-run replay doubles (TC01, TC02, TC10 recorded runs)
+    into the running FastAPI app for 100% network-free defense demos.
+    """
+    store = GoldenReplayStore()
+    replay_llm = GoldenReplayLLM(store, delay_scale=delay_scale, pinned_tc=pinned_tc)
+    doubles = build_golden_tool_doubles(store, delay_scale=delay_scale)
+
+    planner_mod.default_llm_service = replay_llm  # type: ignore[assignment]
+    reflector_mod.default_llm_service = replay_llm  # type: ignore[assignment]
+    synthesizer_mod.default_llm_service = replay_llm  # type: ignore[assignment]
+
+    mock_qdrant = MagicMock()
+    mock_qdrant.initialize = AsyncMock(return_value=None)
+    mock_qdrant.close = AsyncMock(return_value=None)
+    mock_qdrant.ingest_document = AsyncMock(return_value=4)
+    mock_qdrant.search = AsyncMock(side_effect=doubles["qdrant_search"])
+
+    searcher_mod.default_search_papers = doubles["search_papers"]
+    searcher_mod.default_search_web = doubles["search_web"]
+    reader_mod.default_read_url = doubles["read_url"]
+    reader_mod.default_qdrant_service = mock_qdrant
+    extractor_mod.default_qdrant_service = mock_qdrant
+    extractor_mod.default_extract_key_findings = doubles["extract"]
+
+    # Disable live external HTTP checks in offline defense mode
+    settings.enable_live_citation_link_check = False
+
+    settings.enable_neo4j = True
+    neo4j_service.enabled = True
+    neo4j_service.initialize = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.close = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.merge_source_node = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.merge_author_and_link = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.merge_finding_node = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.merge_concept_node = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    neo4j_service.link_source_discusses_concept = AsyncMock(return_value=None)  # type: ignore[method-assign]
+
+    async def fake_get_graph(session_id: str) -> dict[str, Any]:
+        return store.build_graph_payload()
+
+    async def fake_get_node_detail(node_id: str) -> dict[str, Any] | None:
+        graph_data = store.build_graph_payload()
+        nodes = graph_data["nodes"]
+        links = graph_data["links"]
+        node = next((n for n in nodes if n["id"] == node_id), None)
+        if not node:
+            return None
+        neighbors = []
+        for link in links:
+            if link["source"] == node_id:
+                other = next((n for n in nodes if n["id"] == link["target"]), None)
+                if other:
+                    neighbors.append({**other, "relationship": link["type"]})
+            elif link["target"] == node_id:
+                other = next((n for n in nodes if n["id"] == link["source"]), None)
+                if other:
+                    neighbors.append({**other, "relationship": link["type"]})
+        return {"enabled": True, "node": node, "neighbors": neighbors}
+
+    neo4j_service.get_session_graph = fake_get_graph  # type: ignore[method-assign]
+    neo4j_service.get_node_detail = fake_get_node_detail  # type: ignore[method-assign]
+
+    session_runner.reset_for_tests(graph=build_research_graph(checkpointer=MemorySaver()))
+
+    @asynccontextmanager
+    async def demo_lifespan(_app: Any):
+        yield
+
+    app.router.lifespan_context = demo_lifespan
+
+    @app.get("/api/v1/demo/golden-cases", tags=["Demo"])
+    async def list_golden_cases() -> dict[str, Any]:
+        """List available offline recorded golden runs (W7-4)."""
+        return {"mode": "golden", "cases": store.available_cases}
+
+    return store
+
+
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run deterministic FakeLLM demo backend for UAT/E2E.")
+    parser = argparse.ArgumentParser(
+        description="Run offline demo backend (synthetic FakeLLM for E2E or recorded golden-run replay for defense)."
+    )
     parser.add_argument("--host", default=os.getenv("DEMO_BACKEND_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("DEMO_BACKEND_PORT", "8000")))
+    parser.add_argument(
+        "--mode",
+        choices=["synthetic", "golden"],
+        default=os.getenv("DEMO_MODE", "synthetic"),
+        help="'synthetic' for deterministic E2E tests; 'golden' for W7-4 offline replay of TC01/TC02/TC10.",
+    )
+    parser.add_argument(
+        "--golden-tc",
+        default=os.getenv("DEMO_GOLDEN_TC") or None,
+        help="Optional TC ID (TC01, TC02, TC10) to pin in golden replay mode (default: auto-match query).",
+    )
     parser.add_argument(
         "--delay-scale",
         type=float,
@@ -350,5 +451,15 @@ def parse_args() -> argparse.Namespace:
 
 if __name__ == "__main__":
     args = parse_args()
-    install_demo_doubles(delay_scale=args.delay_scale)
+    if args.mode == "golden":
+        store = install_golden_replay_doubles(
+            delay_scale=args.delay_scale,
+            pinned_tc=args.golden_tc,
+        )
+        print(
+            f"[W7-4 Offline Golden Demo] Loaded {len(store.available_cases)} recorded runs: "
+            f"{[c['tc_id'] for c in store.available_cases]}"
+        )
+    else:
+        install_demo_doubles(delay_scale=args.delay_scale)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")

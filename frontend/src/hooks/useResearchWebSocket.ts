@@ -14,7 +14,16 @@ import type {
   WSEventEnvelope,
 } from "../types/research";
 
-const WS_BASE = import.meta.env.VITE_WS_URL || "ws://localhost:8000";
+function resolveWsBase(): string {
+  const configured = import.meta.env.VITE_WS_URL;
+  if (configured === "same-origin" && typeof window !== "undefined") {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}`;
+  }
+  return configured || "ws://localhost:8000";
+}
+
+const WS_BASE = resolveWsBase();
 
 function statusToStep(status: SessionStatus): ResearchStep {
   switch (status) {

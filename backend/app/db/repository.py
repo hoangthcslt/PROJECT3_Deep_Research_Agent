@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.enums import SessionStatus
@@ -178,7 +179,7 @@ class ResearchRepository:
         citations: list[dict[str, Any]],
         evaluation_scores: dict[str, Any],
     ) -> None:
-        """Insert or update the `final_reports` row for a research session."""
+        """Insert or update the `final_reports` row for a research session (race-safe)."""
         db = self._session_factory()
         try:
             row = db.scalar(
@@ -196,6 +197,17 @@ class ResearchRepository:
                 row.markdown_content = markdown_content
                 row.citations_json = citations
                 row.evaluation_scores = evaluation_scores
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            existing = db.scalar(
+                select(FinalReport).where(FinalReport.session_id == session_id)
+            )
+            if existing is None:
+                raise
+            existing.markdown_content = markdown_content
+            existing.citations_json = citations
+            existing.evaluation_scores = evaluation_scores
             db.commit()
         except Exception:
             db.rollback()

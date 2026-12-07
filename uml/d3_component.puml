@@ -2,22 +2,22 @@
 !include common.iuml
 top to bottom direction
 skinparam componentStyle rectangle
-rectangle "Tầng giao diện\nReact 18 + TypeScript + Vite" as UI {
+rectangle "Tầng giao diện\nReact 19 + TypeScript + Vite (Nginx)" as UI {
   [ResearchInput] as UI1
   [ResearchProgress] as UI2
   [ReportView] as UI3
   [KnowledgeGraph] as UI4
 }
 rectangle "Tầng điều hành (FastAPI)" as API {
-  [REST API] as REST
-  [WebSocket Manager] as WS
+  [REST API + RateLimit/Security] as REST
+  [WebSocket Manager v1] as WS
   [Guardrails:\nContent Safety, Citation Guard,\nSession Budget Gate] as GR
 }
-rectangle "LangGraph Engine\nPlanner, Searcher, Reader, Extractor,\nKG Builder, Reflector, Synthesizer" as LG
-database "PostgreSQL\n(phiên, checkpoint, báo cáo)" as PG
-database "Qdrant\n(vector chunk)" as QD
-database "Neo4j\n(đồ thị tri thức)" as N4J
-cloud "Gemini, Semantic Scholar,\nTavily, Google OAuth2" as EXT
+rectangle "LangGraph Engine (10 Nodes)\nPlanner, HITL1, Searcher, HITL2, Reader,\nExtractor, KG Builder, Reflector, Synthesizer, HITL3" as LG
+database "PostgreSQL 15\n(phiên, AsyncPostgresSaver, báo cáo)" as PG
+database "Qdrant\n(vector chunk 768d)" as QD
+database "Neo4j\n(đồ thị tri thức, pluggable)" as N4J
+cloud "Gemini / Claude API,\nSemantic Scholar, Tavily" as EXT
 UI1 --> REST
 UI3 --> REST
 UI4 --> REST

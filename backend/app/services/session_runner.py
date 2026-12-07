@@ -69,6 +69,7 @@ class SessionRecord:
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat().replace("+00:00", "Z"))
     task: asyncio.Task[None] | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    persist_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 DEPTH_TO_MAX_LOOPS = {"quick": 1, "standard": 2, "deep": 3}
@@ -229,21 +230,22 @@ class ResearchSessionRunner:
         if self._repository is None:
             return
         year_from, year_to = record.year_range if record.year_range else (None, None)
-        try:
-            await asyncio.to_thread(
-                self._repository.upsert_session,
-                session_id=record.session_id,
-                user_query=record.research_question,
-                depth_level=record.depth,
-                year_from=year_from,
-                year_to=year_to,
-                status=status_override or record.status,
-                loop_count=record.loop_count,
-                rewrite_count=record.rewrite_count,
-                tokens_used=record.tokens_used,
-            )
-        except Exception as exc:
-            logger.warning("Failed persisting session %s to DB: %s", record.session_id, exc)
+        async with record.persist_lock:
+            try:
+                await asyncio.to_thread(
+                    self._repository.upsert_session,
+                    session_id=record.session_id,
+                    user_query=record.research_question,
+                    depth_level=record.depth,
+                    year_from=year_from,
+                    year_to=year_to,
+                    status=status_override or record.status,
+                    loop_count=record.loop_count,
+                    rewrite_count=record.rewrite_count,
+                    tokens_used=record.tokens_used,
+                )
+            except Exception as exc:
+                logger.warning("Failed persisting session %s to DB: %s", record.session_id, exc)
 
     async def _persist_sources_and_report(
         self,
@@ -260,42 +262,43 @@ class ResearchSessionRunner:
         approved_raw = values.get("approved_source_ids")
         approved_set = set(approved_raw) if isinstance(approved_raw, list) and approved_raw else None
 
-        if serialized_sources:
-            try:
-                await asyncio.to_thread(
-                    self._repository.upsert_sources,
-                    sid,
-                    serialized_sources,
-                    approved_set,
-                )
-            except Exception as exc:
-                logger.warning("Failed persisting sources for session %s: %s", sid, exc)
+        async with record.persist_lock:
+            if serialized_sources:
+                try:
+                    await asyncio.to_thread(
+                        self._repository.upsert_sources,
+                        sid,
+                        serialized_sources,
+                        approved_set,
+                    )
+                except Exception as exc:
+                    logger.warning("Failed persisting sources for session %s: %s", sid, exc)
 
-        markdown = values.get("final_report") or values.get("report_draft") or values.get("report")
-        if markdown:
-            in_tok = int(values.get("input_tokens", record.input_tokens))
-            out_tok = int(values.get("output_tokens", record.output_tokens))
-            eval_scores: dict[str, Any] = {
-                "coverage_score": float(values.get("coverage_score", record.coverage_score)),
-                "sub_question_scores": values.get("sub_question_scores", {}),
-                "loop_count": int(values.get("loop_count", record.loop_count)),
-                "rewrite_count": int(values.get("rewrite_count", record.rewrite_count)),
-                "tokens_used": int(values.get("tokens_used", record.tokens_used)),
-                "input_tokens": in_tok,
-                "output_tokens": out_tok,
-                "estimated_cost_usd": round(estimate_gemini_cost_usd(in_tok, out_tok), 6),
-                "citation_audit": values.get("citation_audit", {}),
-            }
-            try:
-                await asyncio.to_thread(
-                    self._repository.upsert_final_report,
-                    session_id=sid,
-                    markdown_content=str(markdown),
-                    citations=serialized_sources,
-                    evaluation_scores=eval_scores,
-                )
-            except Exception as exc:
-                logger.warning("Failed persisting report for session %s: %s", sid, exc)
+            markdown = values.get("final_report") or values.get("report_draft") or values.get("report")
+            if markdown:
+                in_tok = int(values.get("input_tokens", record.input_tokens))
+                out_tok = int(values.get("output_tokens", record.output_tokens))
+                eval_scores: dict[str, Any] = {
+                    "coverage_score": float(values.get("coverage_score", record.coverage_score)),
+                    "sub_question_scores": values.get("sub_question_scores", {}),
+                    "loop_count": int(values.get("loop_count", record.loop_count)),
+                    "rewrite_count": int(values.get("rewrite_count", record.rewrite_count)),
+                    "tokens_used": int(values.get("tokens_used", record.tokens_used)),
+                    "input_tokens": in_tok,
+                    "output_tokens": out_tok,
+                    "estimated_cost_usd": round(estimate_gemini_cost_usd(in_tok, out_tok), 6),
+                    "citation_audit": values.get("citation_audit", {}),
+                }
+                try:
+                    await asyncio.to_thread(
+                        self._repository.upsert_final_report,
+                        session_id=sid,
+                        markdown_content=str(markdown),
+                        citations=serialized_sources,
+                        evaluation_scores=eval_scores,
+                    )
+                except Exception as exc:
+                    logger.warning("Failed persisting report for session %s: %s", sid, exc)
 
     async def start_session(
         self,
@@ -458,19 +461,19 @@ class ResearchSessionRunner:
                 record.rewrite_count = int(values.get("rewrite_count", record.rewrite_count))
                 record.coverage_score = float(values.get("coverage_score", record.coverage_score))
 
-            # Check if paused at an interrupt
+            # Check if paused at an interrupt — persist to DB before exposing WAITING_* status
             interrupt_val = self._extract_interrupt(state_snap)
             if interrupt_val is not None:
                 int_type = str(interrupt_val.get("type", ""))
                 mapped_status, ws_event = INTERRUPT_TYPE_MAP.get(
                     int_type, (record.status, int_type or "WAITING_APPROVAL")
                 )
-                record.status = mapped_status
-                record.pending_interrupt = interrupt_val
                 record.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-                await self._persist_session_snapshot(record)
+                await self._persist_session_snapshot(record, status_override=mapped_status)
                 if isinstance(values, dict):
                     await self._persist_sources_and_report(record, values)
+                record.pending_interrupt = interrupt_val
+                record.status = mapped_status
                 await self._ws.emit(sid, ws_event, interrupt_val)
                 return
 

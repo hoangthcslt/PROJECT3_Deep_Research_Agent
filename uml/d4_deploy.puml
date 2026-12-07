@@ -2,22 +2,21 @@
 !include common.iuml
 top to bottom direction
 node "Trình duyệt người dùng" as BR
-node "Docker Compose (máy host)" {
-  node "frontend\nReact + Vite" as FE
-  node "backend\nFastAPI + LangGraph" as BE
+node "Docker Compose Production (máy host)" {
+  node "frontend\nReact 19 + Nginx :3000" as FE
+  node "backend\nFastAPI + LangGraph :8000" as BE
   database "postgres :5432" as PG
   database "qdrant :6333" as QD
-  database "neo4j :7474" as N4
-  folder "Local File Storage\n(PDF tải lên)" as FS
+  database "neo4j :7474 / :7687" as N4
+  folder "Local Storage & SQLite Cache\n(PDF tải lên, Search/Embed Cache)" as FS
 }
 cloud "Dịch vụ ngoài (Internet)" as EXT {
-  [Gemini API] as GEM
+  [Gemini / Claude API] as GEM
   [Semantic Scholar] as SS
   [Tavily] as TV
-  [Google OAuth2] as GO
 }
-BR --> FE : HTTP
-BR --> BE : REST / WebSocket
+BR --> FE : HTTP / Reverse Proxy (/api, /ws)
+FE --> BE : REST / WebSocket
 BE --> PG
 BE --> QD
 BE --> N4

@@ -84,11 +84,12 @@ class Settings(BaseSettings):
     enable_hitl_report_review: bool = True
     enable_live_citation_link_check: bool = True
 
-    # ── App Settings ──
+    # ── App & Security Settings ──
     app_env: str = "development"
     app_host: str = "0.0.0.0"
     app_port: int = 8000
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    api_rate_limit_per_minute: int = 60
 
     @property
     def postgres_dsn(self) -> str:

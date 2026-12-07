@@ -1,211 +1,211 @@
-# 🔬 AI DEEP RESEARCH AGENT (MOWSIS)
+# 🔬 MOWSIS — AI Deep Research Agent (`v1.0`)
+
 ### Hệ thống Hỗ trợ Khảo sát, Phân tích và Tổng hợp Tài liệu Khoa học ngành CNTT bằng AI Agent
 
 > **Đồ án 3 (Capstone Project 3) — Đại học Bách Khoa Hà Nội (HUST)**  
-> **Sinh viên thực hiện:** Nguyễn Đình Hoàng, Lục Anh Tuấn  
-> **Giảng viên hướng dẫn:** TS. Nguyễn Thị Oanh  
+> **Sinh viên thực hiện:** Nguyễn Đình Hoàng (20235086), Lục Anh Tuấn (20235237)  
+> **Giảng viên hướng dẫn:** TS. Nguyễn Thị Oanh
 
 ---
 
-## 📌 Tổng quan Đề tài
+## 📌 Tổng quan Hệ thống
 
-Trong nghiên cứu khoa học ngành Công nghệ Thông tin (CNTT), sinh viên và nghiên cứu viên thường mất từ **2–3 tuần** để đọc hàng chục bài báo (survey papers), bóc tách thủ công các thông tin then chốt như *bài toán, kiến trúc mô hình, tập dữ liệu (dataset), độ đo benchmark* và tổng hợp thành báo cáo tổng quan.
+**MOWSIS (Deep Research Agent)** là hệ thống AI Agent tự chủ khảo sát tài liệu khoa học ngành CNTT theo chu trình có kiểm soát của con người (**Human-in-the-Loop — HITL**) tại **3 chốt duyệt độc lập** (Kế hoạch, Nguồn, Báo cáo).
 
-**MOWSIS (Deep Research Agent)** là hệ thống AI Agent tự động hóa toàn diện quy trình khảo sát tài liệu học thuật theo chu trình khép kín:
-$$\text{Lập kế hoạch} \longrightarrow \text{Tìm kiếm đa nguồn} \longrightarrow \text{Đọc sâu PDF} \longrightarrow \text{Trích xuất có cấu trúc} \longrightarrow \text{Phản tư & Lặp} \longrightarrow \text{Tổng hợp báo cáo}$$
-
-Hệ thống tuân thủ nghiêm ngặt nguyên tắc **"No Citation, No Claim"** (không trích dẫn — không khẳng định), đảm bảo mọi luận điểm đều có căn cứ học thuật rõ ràng (Title, Authors, Year, DOI/ArXiv link).
+Hệ thống tuân thủ tuyệt đối nguyên tắc **"No Citation, No Claim"**: mọi luận điểm thực nghiệm trong báo cáo Markdown 5 phần đều gắn thẻ trích dẫn `[^REF_X]` đối soát trực tiếp với nguồn đã đọc (Semantic Scholar, Tavily Web, PDF người dùng tải lên) và đi qua bộ kiểm định **Citation Guardrail**.
 
 ---
 
-## 🏛️ Kiến trúc Hệ thống (System Architecture)
+## 🏛️ Kiến trúc LangGraph (10 Nodes: 7 Xử lý + 3 HITL Độc lập)
 
-Hệ thống được xây dựng trên nền tảng **LangGraph State Machine** dạng chu trình lặp (Cyclic Graph) có khả năng tự đánh giá và phản tư (*Self-Reflection*):
-
-```
-Người dùng (Web UI)
+```text
+Người dùng (React 19 + Vite UI / CLI)
+       │  REST (/api/v1/*) + WebSocket v1 (/ws/{session_id}, replay ?last_event_id=N)
+       ▼
+[FastAPI Gateway + RateLimit/Security Middleware + AsyncPostgresSaver]
        │
        ▼
-[FastAPI Gateway] ── (WebSocket Stream tiến trình thời gian thực)
-       │
-       ▼
-┌────────────────── LangGraph State Machine (7 Cognitive Nodes) ──────────────────┐
-│                                                                                 │
-│  [1. Planner]      : Phân tích đề tài thành 3-5 truy vấn học thuật đa chiều     │
-│        │                                                                        │
-│        ▼                                                                        │
-│  [2. Searcher]     : Thu thập metadata (Semantic Scholar API + Tavily Search)   │
-│        │                                                                        │
-│        ▼                                                                        │
-│  [3. Reader]       : Đọc sâu nội dung toàn văn PDF (PyMuPDF4LLM) & Web (httpx)  │
-│        │                                                                        │
-│        ▼                                                                        │
-│  [4. Extractor]    : Bóc tách cấu trúc (Bài toán, Phương pháp, Baseline, Metric) │
-│        │                                                                        │
-│        ▼                                                                        │
-│  [5. KG Builder]   : Trích xuất thực thể & quan hệ (Neo4j - Pluggable)          │
-│        │                                                                        │
-│        ▼                                                                        │
-│  [6. Reflector]    : Đánh giá khoảng trống tri thức (Đủ? → 7 | Chưa? → Lặp lại 2)│
-│        │             (Tối đa 3 vòng lặp nhận thức)                              │
-│        ▼                                                                        │
-│  [7. Synthesizer]  : Tổng hợp báo cáo Markdown học thuật kèm danh mục trích dẫn │
-│                                                                                 │
-└─────────────────────────────────────────────────────────────────────────────────┘
-       │
-       ├─► Qdrant Vector DB   : Lưu trữ Vector Embeddings tài liệu
-       ├─► Neo4j Graph DB     : Đồ thị tri thức thực thể & quan hệ (Tùy chọn)
-       └─► PostgreSQL         : Quản lý người dùng, phiên và lịch sử nghiên cứu
+START ──► [1. Planner (v2)] ──► [HITL 1: plan_approval (interrupt)]
+                                        │ (approve)
+                                        ▼
+         ┌──[coverage < 0.75 & loop < max_loops]────────────────────────────┐
+         ▼                                                                  │
+  [2. Searcher (Scholar + Tavily + 429 fallback)] ──► [HITL 2: source_curation]
+         │                                                                  │
+         ▼                                                                  │
+  [3. Reader (read_url SSRF-safe + parse_pdf + abstract fallback)]          │
+         │                                                                  │
+         ▼                                                                  │
+  [4. Extractor (chunk-grounded source_id)] ──► [5. KG Builder (Neo4j, pluggable)]
+         │                                                                  │
+         ▼                                                                  │
+  [6. Reflector (v2, per-sub-question coverage)] ───────────────────────────┘
+         │ (coverage >= 0.75 hoặc loop == max_loops)
+         ▼
+  [7. Synthesizer (v2) + Full Citation Guard] ──► [HITL 3: report_review (max 2 rewrites)]
+                                                        │ (approve)
+                                                        ▼
+                                                      END (COMPLETED)
 ```
 
----
-
-## 🚀 Tính năng Hệ thống
-
-### 1. Tính năng Cốt lõi (MVP Features — Bắt buộc)
-- **[F01] Khởi tạo & Phân tích Đề tài (Topic Deconstruction):** Phân rã từ khóa của người dùng thành các truy vấn con đa chiều (cơ sở lý thuyết, kiến trúc tiên tiến SOTA, benchmark).
-- **[F02] Tìm kiếm Học thuật Đa nguồn (Multi-Source Search):** Tích hợp Semantic Scholar API (tìm bài báo có peer-reviewed) và Tavily Search (báo cáo kỹ thuật, whitepaper).
-- **[F03] Đọc sâu & Bóc tách PDF (Deep Parsing):** Tải và phân tích PDF nhiều cột, trích xuất cấu trúc khoa học (Problem, Method, Dataset, Baseline, Metric).
-- **[F04] Tổng hợp Báo cáo Học thuật (Academic Synthesis):** Tạo báo cáo tổng quan đa góc nhìn (Comparison table, Ưu/Nhược điểm) kèm Citation Guardrail chặt chẽ.
-- **[F05] Kiểm soát Ngân sách & Thời gian (Session Budget):** Ngắt phiên tự động khi đạt ngưỡng ngân sách (Budget limit: 150.000 tokens, 3–5 phút, ~$0.02–$0.05).
-- **[F06] Giám sát Thời gian thực (Real-time Progress Stream):** Truyền trạng thái từng node của Agent về giao diện thông qua kết nối WebSocket.
-
-### 2. Tính năng Mở rộng (Extended Features — Tiềm năng)
-- **[FE01] Trực quan hóa Đồ thị Tri thức (Knowledge Graph):** Trực quan hóa mạng lưới quan hệ giữa Tác giả, Bài báo, Phương pháp trên giao diện React bằng Neo4j (*Pluggable via `ENABLE_NEO4J`*).
-- **[FE02] Tương tác Người dùng trong chu trình (HITL Curation):** Cho phép người dùng duyệt danh sách tài liệu hoặc gợi ý hướng nghiên cứu trước khi tổng hợp.
-- **[FE03] Xuất Báo cáo Đa định dạng:** Hỗ trợ xuất file định dạng PDF chuẩn báo cáo khoa học và tệp trích dẫn `references.bib` (BibTeX).
-- **[FE04] Trợ lý Cá nhân hóa theo Tài khoản:** Lưu lịch sử theo tài khoản Google, tự động học phong cách và ưu tiên tài liệu người dùng quan tâm trong các lần nghiên cứu sau.
+**Lưu trữ đa mô hình:**
+- **PostgreSQL 15:** Quản lý 6 bảng chuẩn Spec 02 (`users`, `user_preferences`, `research_sessions`, `sources`, `source_feedback`, `final_reports` qua Alembic) + LangGraph `AsyncPostgresSaver` checkpointing (tự khôi phục phiên sau khi khởi động lại server).
+- **Qdrant (768d Cosine):** Lưu trữ vector nhúng chunk tài liệu, luôn cô lập cứng theo `session_id`.
+- **Neo4j 5.x (Pluggable qua `ENABLE_NEO4J`):** Lưu đồ thị tri thức (`Source`, `Author`, `Concept`, `Finding`) bằng `MERGE` idempotent gắn `(session_id, ref_id)`, hỗ trợ cả Docker cục bộ và Neo4j Aura Cloud.
 
 ---
 
-## 🛠️ Công nghệ & Mô hình Sử dụng
+## 🛠️ Công nghệ & Mô hình Thực tế
 
-| Thành phần | Công nghệ / Mô hình | Rationale / Lý do lựa chọn |
-|:---|:---|:---|
-| **Core LLM** | `Google Gemini 2.5 Flash` | Tốc độ suy luận cao, Context window 1M tokens, hỗ trợ native Structured Output, chi phí tối ưu (~$0.075/1M tokens). |
-| **Embedding Model** | `Google text-embedding-005` | Mô hình nhúng văn bản chính thức hiện hành, 768 dimensions, tối ưu ngữ nghĩa học thuật. |
-| **Agent Framework** | `LangGraph (Python)` | Quản lý trạng thái đồ thị có chu trình (Cyclic), hỗ trợ Breakpoint, Persistence và streaming. |
-| **Academic Search** | `Semantic Scholar API` | Kho dữ liệu hơn 200M bài báo học thuật, hỗ trợ trích xuất Citation Graph và BibTeX. |
-| **Web Search** | `Tavily Search API` | Công cụ tìm kiếm thiết kế riêng cho AI Agent, tự động lọc nhiễu và trích xuất nội dung bài viết. |
-| **PDF Extraction** | `PyMuPDF4LLM` | Bóc tách PDF đa cột thành Markdown có cấu trúc, giữ nguyên cấu trúc bảng biểu và công thức. |
-| **Vector Database** | `Qdrant` | Hiệu năng cao (viết bằng Rust), hỗ trợ lọc payload metadata bài báo tốc độ dưới 10ms. |
-| **Graph Database** | `Neo4j Community 5.x` | Lưu trữ đồ thị tri thức thực thể học thuật (*Module cắm rút Pluggable*). |
-| **Relational DB** | `PostgreSQL 16` | Lưu trữ cấu trúc phiên làm việc, tài khoản và log lịch sử. |
-| **Backend API** | `FastAPI (Python 3.12)` | Bất đồng bộ (AsyncIO), tích hợp Swagger Docs và WebSocket endpoint. |
-| **Frontend UI** | `React 18 + Vite + TypeScript` | Giao diện Dark theme hiện đại, trực quan hóa tiến trình và đồ thị tri thức. |
+| Thành phần | Công nghệ / Phiên bản thực tế | Ghi chú kỹ thuật |
+| :--- | :--- | :--- |
+| **Core Agent LLM** | `Google Gemini 2.5 Flash` *(hoặc `Claude Haiku`)* | Cấu hình qua `LLM_PROVIDER` trong `.env`; gọi thống nhất qua `llm_service` (retry tenacity, đếm token, `SessionBudget` cứng). |
+| **Judge độc lập (W6-2)** | `Anthropic Claude Sonnet` (`CLAUDE_JUDGE_MODEL`) | Họ mô hình độc lập với Gemini, chống *self-preference bias*. |
+| **Embedding Model** | `gemini-embedding-001` (`768 dims`) | Dùng SDK `google-genai` v1beta + **SQLite SHA-256 Embedding Cache**. |
+| **Agent Framework** | `LangGraph` + `AsyncPostgresSaver` | 10 node (3 HITL tách node riêng, không gọi lại LLM khi resume). |
+| **Search & Parsing** | `Semantic Scholar API` (`aiolimiter` 1 req/s), `Tavily Search`, `PyMuPDF4LLM`, `httpx` | SQLite cache cho Search & `read_url`; bảo vệ SSRF (cả redirect); giữ bảng Markdown từ PDF; fallback abstract khi gặp paywall/403. |
+| **Backend & API** | `FastAPI` (Python 3.11) + `Alembic` | OpenAPI 3.1 (`docs/openapi.json`), WebSocket v1, Rate Limiting (`60 req/min/IP`), xuất `.md` / `.pdf` (UTF-8) / `.bib`. |
+| **Frontend UI** | `React 19` + `TypeScript` + `Vite` + `Nginx` | 4 màn hình: Input, Live Progress + 3 HITL Modals, Report Viewer + Citation Popover, Knowledge Graph (`react-force-graph-2d`). |
+| **Testing & CI** | `pytest` (124+ offline unit tests), `Playwright` (4 E2E Chromium), `ruff`, `mypy` | GitHub Actions chạy tự động cả `backend-unit` và `e2e-playwright`. |
 
 ---
 
-## 📊 Chỉ số Đánh giá & Mục tiêu (Evaluation Metrics)
+## 📊 Kết quả Đánh giá Thực nghiệm (`W6-1` → `W6-6`)
 
-| Chỉ số | Định nghĩa | Mục tiêu Đề tài |
-|:---|:---|:---:|
-| **Source Retrieval Rate (SRR)** | Tỷ lệ bài báo thu thập đúng chủ đề CNTT được truy vấn | **$\ge 85\%$** |
-| **Faithfulness Score** | Tỷ lệ luận điểm trong báo cáo có bằng chứng trích dẫn xác thực | **$\ge 90\%$** |
-| **Academic Nuance Level (ANL)** | Độ chuẩn xác về cấu trúc thông tin (bài toán, dataset, baseline, metric) | **$\ge 4.0 / 5.0$** |
-| **Thời gian thực thi / phiên** | Tổng thời gian hoàn thành 1 phiên nghiên cứu tự động | **$3 - 5\text{ phút}$** |
-| **Chi phí / phiên (Cost)** | Chi phí API trung bình cho 1 lượt khảo sát toàn diện | **$\$0.02 - \$0.05$** |
+Chạy thực nghiệm thật trên **10 Test Cases (`TC01`–`TC10`) × 3 lượt = 30 runs (`0` lỗi fail)** với phiên bản prompt `v2` đóng băng (`gemini-2.5-flash`), chấm chéo bởi **Claude Sonnet Judge v2** (đã hiệu chỉnh trên **30 luận điểm gán nhãn tay mù**: Raw Agreement `73.33%`, Cohen's κ = `0.4872`, Recall `91.67%`). Chi tiết đầy đủ tại [`evaluation/W6_EVALUATION_REPORT.md`](evaluation/W6_EVALUATION_REPORT.md).
+
+| Chỉ số | Mục tiêu (Spec 00) | Thực đo `v2` (Mean ± Std, `n=30`) | p50 / p95 | Trạng thái |
+| :--- | :---: | :---: | :---: | :---: |
+| **Citation Validity (hậu Guardrail)** | `100.0%` | **100.00% ± 0.00%** *(tiền Guard: 83.34%)* | `100.0% / 100.0%` | **ĐẠT (30/30)** |
+| **TC10 Zero-Data Refusal Accuracy** | `100.0%` | **100.00% ± 0.00%** (`3/3`) | — | **ĐẠT (3/3)** |
+| **ANL (Average Number of Loops)** | `1.8 – 2.5` | **2.10 ± 0.55** | `2.0 / 3.0` | **ĐẠT** |
+| **Độ trễ / phiên** | `180 – 300 s` | **138.7 ± 31.1 s** | `137.8s / 190.9s` | **VƯỢT MỤC TIÊU** |
+| **Token / phiên** | `<= 150,000` | **41,562 ± 6,839** | `42,175 / 52,384` | **VƯỢT MỤC TIÊU** |
+| **Chi phí ước tính / phiên (USD)** | `<= $0.10` | **$0.0359 ± $0.0064** | `$0.0366 / $0.0465` | **VƯỢT MỤC TIÊU** |
+| **Faithfulness (Claude Judge v2)** | `>= 95.0%` | **78.91% ± 11.87%** | `79.5% / 94.6%` | Ghi nhận giới hạn |
+| **SRR tự động (ngoài TC10)** | `>= 85.0%` | **60.85% ± 20.21%** *(tổng 10 TC: 55.79%)* | `63.3% / 84.1%` | Không lọc HITL 2 |
+| **Coherence (thang 1–5)** | `>= 4.0` | **3.84 ± 0.37** | `3.90 / 4.41` | Sát mục tiêu |
+
+- **Ablation (`W6-4`, 5 TC phân tầng):** Tắt Reflector làm giảm `Coverage` `-35.5%` và `Faithfulness` `-8.53 pp`; tắt Citation Guard làm giảm `Citation Validity` xuống `93.33%` (trên 30 runs `full`, Guard chặn **37 link chết**, **4 thẻ ảo** và **17 câu thiếu nguồn**); 3 chốt HITL chỉ thêm `+3.4s` / `+$0.0012` chi phí kiến trúc.
+- **Vòng xoắn ốc `W6-5` (`v1 → v2`):** `TC07` (PDF) tăng SRR **`36.4% → 73.9%` (+37.5 pp)**, `Completeness` **`+0.49`**, `Coherence` **`+0.19`**, `Faithfulness` **`+1.48 pp`**.
 
 ---
 
-## ⚡ Hướng dẫn Khởi chạy (Quick Start)
+## ⚡ Hướng dẫn Khởi chạy
 
-### 1. Khởi động Hạ tầng Database (Docker)
-Yêu cầu: Máy tính đã cài đặt và bật **Docker Desktop**.
+### Cách 1: Đóng gói Production 1 lệnh bằng Docker (`W7-1` — Khuyên dùng trên máy sạch)
+Yêu cầu: đã cài **Docker Desktop**.
 ```bash
-docker compose up -d
+# 1. Tạo tệp cấu hình bí mật từ mẫu (điền API keys & POSTGRES_PASSWORD, NEO4J_PASSWORD)
+cp backend/.env.example backend/.env
+
+# 2. Build và khởi chạy trọn bộ 5 container (Postgres, Qdrant, Neo4j, Backend auto-migration, Frontend Nginx)
+docker compose -f docker-compose.prod.yml --env-file backend/.env up -d --build
 ```
-*Lệnh này sẽ khởi chạy 3 container: PostgreSQL (cổng 5432), Qdrant (cổng 6333), Neo4j (cổng 7474 & 7687).*
+- **Giao diện Web:** `http://localhost:3000`
+- **API Swagger / OpenAPI:** `http://localhost:3000/docs` (hoặc `http://localhost:8000/docs`)
+- **Healthcheck:** `http://localhost:3000/health`
 
 ---
 
-### 2. Cấu hình và Khởi động Backend (FastAPI)
+### Cách 2: Chế độ Demo Dự phòng 100% Offline cho Bảo vệ (`W7-4` — Không cần mạng, không cần Docker/API key)
+Phát lại trực tiếp **3 lượt thực nghiệm thật đã ghi (`TC01`, `TC02`, `TC10`)** kèm đầy đủ 3 chốt HITL (có viết lại HITL 3), WebSocket streaming, xuất `.md`/`.pdf`/`.bib` và Đồ thị tri thức:
+```powershell
+# Terminal 1 — Khởi chạy Offline Golden-Run Demo Backend
+backend\.venv\Scripts\python.exe scripts\run_demo_backend.py --mode golden
 
-1. Di chuyển vào thư mục backend:
-   ```bash
-   cd backend
-   ```
-2. Khởi tạo file biến môi trường:
-   ```bash
-   cp .env.example .env
-   # Mở file .env và điền các khóa API: GOOGLE_API_KEY, TAVILY_API_KEY
-   ```
-3. Kích hoạt môi trường ảo Python:
-   - **Trên Windows (PowerShell):**
-     ```powershell
-     .\venv\Scripts\Activate.ps1
-     ```
-   - **Trên Linux / macOS:**
-     ```bash
-     source venv/bin/activate
-     ```
-4. Cài đặt các thư viện (nếu chưa cài):
-   ```bash
-   pip install -r requirements.txt
-   ```
-5. Chạy Backend Server:
-   ```bash
-   uvicorn app.main:app --reload --port 8000
-   ```
-   *Backend Swagger UI sẵn sàng tại: `http://localhost:8000/docs`*
-
----
-
-### 3. Khởi động Frontend (React + Vite)
-
-1. Mở cửa sổ Terminal mới và di chuyển vào thư mục frontend:
-   ```bash
-   cd frontend
-   ```
-2. Cài đặt packages và chạy dev server:
-   ```bash
-   npm install
-   npm run dev
-   ```
-   *Truy cập giao diện nghiên cứu tại: `http://localhost:5173`*
-
----
-
-## 📁 Cấu trúc Thư mục Dự án
-
+# Terminal 2 — Khởi chạy Frontend
+cd frontend
+npm run dev
 ```
+Truy cập `http://localhost:5173` và nhập đề tài tương ứng `TC01` (LangGraph/CrewAI/AutoGen), `TC02` (Attention/Transformer), hoặc `TC10` (Mamba + Quantum Gravity). Kiểm tra danh sách kịch bản offline tại `GET http://127.0.0.1:8000/api/v1/demo/golden-cases`.
+
+---
+
+### Cách 3: Chạy phát triển cục bộ (Local Development trên Windows PowerShell / Linux)
+```powershell
+# 1. Khởi chạy 3 Database cục bộ
+docker compose --env-file backend/.env up -d
+
+# 2. Kiểm tra môi trường & API keys (khuyến nghị chạy trước tiên)
+backend\.venv\Scripts\python.exe scripts\check_env.py
+
+# 3. Chạy Alembic migration & khởi động Backend (Windows tự đặt WindowsSelectorEventLoopPolicy)
+cd backend
+.\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
+
+# 4. Terminal 2: Khởi động Frontend
+cd frontend
+npm install
+npm run dev
+```
+
+### Chạy CLI, Kiểm thử & Benchmark
+```powershell
+# Chạy nghiên cứu tương tác trên terminal (đủ 3 chốt HITL)
+backend\.venv\Scripts\python.exe scripts\run_research_cli.py -t "Compare LangGraph, CrewAI, and AutoGen"
+
+# Chạy toàn bộ kiểm thử chất lượng Backend (offline, không mạng)
+cd backend
+.\.venv\Scripts\ruff.exe check . ..\scripts
+.\.venv\Scripts\mypy.exe app ..\scripts
+.\.venv\Scripts\pytest.exe -m "not integration and not e2e"
+
+# Chạy bộ kiểm thử trình duyệt Playwright E2E
+.\.venv\Scripts\pytest.exe -m e2e -v
+
+# Chạy benchmark W6-1 + Claude Judge W6-2 (resumable)
+.\.venv\Scripts\python.exe ..\scripts\run_benchmark.py --runs 3 --output ..\evaluation\benchmark_results.json
+```
+
+---
+
+## 📁 Cấu trúc Dự án
+
+```text
 Deep Research Agent/
-├── docs/                         # Hồ sơ thiết kế, SRS, SAD & biên bản
-│   ├── PROJECT_DETAILED_REPORT.md# Báo cáo phân tích thiết kế chi tiết
-│   ├── BAO_CAO_TIEN_DO.md        # Báo cáo tiến độ hàng tuần
-│   ├── IMPLEMENTATION_PLAN.md    # Kế hoạch chi tiết theo tuần
-│   └── brainstorm/               # 7 tài liệu thiết kế nghiệp vụ chi tiết
 ├── backend/
 │   ├── app/
-│   │   ├── main.py               # Điểm khởi chạy FastAPI & CORS
-│   │   ├── config.py             # Quản lý cấu hình & biến môi trường
-│   │   ├── models/               # Pydantic schemas (State, Research, Report)
-│   │   ├── graph/                # LangGraph State Machine
-│   │   │   ├── state.py          # Định nghĩa ResearchState
-│   │   │   ├── workflow.py       # Khởi tạo đồ thị chu trình
-│   │   │   ├── edges.py          # Điều kiện định tuyến phản tư
-│   │   │   └── nodes/            # 7 node nhận thức của Agent
-│   │   ├── tools/                # 5 công cụ thu thập & xử lý tài liệu
-│   │   ├── services/             # Qdrant, Neo4j, Gemini Embedding
-│   │   ├── guardrails/           # Citation Guardrail & Budget Watcher
-│   │   └── api/                  # REST Endpoints & WebSocket Handler
-│   ├── requirements.txt          # Danh sách thư viện Python
-│   └── .env.example              # Mẫu khai báo biến môi trường
+│   │   ├── main.py                  # FastAPI entrypoint, AsyncPostgresSaver lifespan, OpenAPI 1.0
+│   │   ├── config.py                # Pydantic-settings đọc từ .env (không hardcode bí mật)
+│   │   ├── api/                     # REST routes (research, export, graph), WebSocket v1, middleware
+│   │   ├── db/                      # SQLAlchemy ORM 6 bảng, enums, ResearchRepository
+│   │   ├── evaluation/              # Bộ benchmark 10 TC, Claude Judge v2, metrics, resumable runner
+│   │   ├── graph/                   # DeepResearchState, workflow 10 node, conditional edges, nodes/
+│   │   ├── guardrails/              # Citation Guardrail & Content Safety / Prompt Injection defense
+│   │   ├── models/                  # Pydantic contracts & SessionBudget cứng
+│   │   ├── prompts/                 # Prompt có phiên bản (v1 & v2 đóng băng)
+│   │   ├── services/                # llm_service (Gemini/Claude), embedding+cache, qdrant, neo4j, export, golden_replay
+│   │   └── tools/                   # search_papers, search_web, read_url (SSRF+cache), parse_pdf, extract_findings
+│   ├── alembic/                     # Migration PostgreSQL
+│   ├── tests/                       # unit/ (offline), integration/ (chạy tay), e2e/ (Playwright), fixtures/ (PDF + golden_runs)
+│   ├── Dockerfile & entrypoint.sh   # Image Python 3.11 non-root tự chạy Alembic migration
+│   └── .env.example                 # Mẫu cấu hình đầy đủ
 ├── frontend/
-│   ├── src/
-│   │   ├── pages/                # 4 màn hình: Input, Progress, Report, KG
-│   │   ├── hooks/                # Custom hooks (WebSocket streaming)
-│   │   ├── services/             # API Axios client
-│   │   ├── types/                # TypeScript interface contracts
-│   │   ├── App.css               # Hệ thống giao diện Dark Glassmorphism
-│   │   └── main.tsx              # Điểm khởi chạy React SPA
-│   ├── package.json
-│   └── vite.config.ts
-├── docker-compose.yml            # Hạ tầng PostgreSQL, Qdrant, Neo4j
-└── README.md                     # Tài liệu hướng dẫn dự án
+│   ├── src/                         # React 19 + TS: 4 màn hình, useResearchWebSocket, api.ts
+│   ├── Dockerfile & nginx.conf      # Multi-stage Vite -> Nginx reverse proxy (/api, /ws, security headers)
+│   └── package.json
+├── scripts/                         # check_env, reset_db, run_research_cli, run_demo_backend, run_benchmark, calibrate_judge, analyze_benchmark
+├── evaluation/                      # Kết quả thực nghiệm JSON, calibration 30 nhãn, W6_EVALUATION_REPORT.md
+├── docs/                            # spec/*, plan.md, HANDOFF.md, openapi.json, security_audit.md, uat_checklist.md
+├── uml/                             # Sơ đồ PlantUML (Use Case, Activity, Sequence, Component, ERD)
+├── report/weekly/                   # Báo cáo tiến độ hàng tuần kèm ảnh/biểu đồ minh chứng
+├── docker-compose.yml               # Hạ tầng 3 DB cho phát triển cục bộ
+└── docker-compose.prod.yml          # Đóng gói Production đầy đủ 5 dịch vụ (W7-1)
 ```
 
 ---
 
-## 📜 Bản quyền & Giấy phép
-Dự án được thực hiện phục vụ mục đích nghiên cứu và học tập trong khuôn khổ **Đồ án 3 (Capstone Project) — Đại học Bách Khoa Hà Nội**. Nghiêm cấm mọi hành vi sao chép thương mại.
+## 📚 Tài liệu Tham khảo & Đặc tả trong Kho
+- **Kiến trúc & Đặc tả chuẩn:** [`docs/spec/00_overview.md`](docs/spec/00_overview.md), [`01_use_cases.md`](docs/spec/01_use_cases.md), [`02_data_and_api.md`](docs/spec/02_data_and_api.md), [`03_changes_from_old_report.md`](docs/spec/03_changes_from_old_report.md)
+- **OpenAPI Schema đồng bộ:** [`docs/openapi.json`](docs/openapi.json)
+- **Báo cáo Rà soát Bảo mật (`W7-3`):** [`docs/security_audit.md`](docs/security_audit.md)
+- **Báo cáo Đánh giá Thực nghiệm (`W6-1`..`W6-6`):** [`evaluation/W6_EVALUATION_REPORT.md`](evaluation/W6_EVALUATION_REPORT.md)
+- **Kịch bản UAT thủ công (`W5-8`):** [`docs/uat_checklist.md`](docs/uat_checklist.md)
+- **Phạm vi mở rộng (Future Work):** `W5-6` (Google OAuth2 & UC-13 Phản hồi nguồn cá nhân hóa) được giữ ở nhóm tính năng mở rộng theo [`docs/plan.md`](docs/plan.md).
+
+---
+
+## 📜 Bản quyền
+Dự án phục vụ nghiên cứu và học tập trong khuôn khổ **Đồ án 3 — Đại học Bách Khoa Hà Nội (HUST)**.
