@@ -95,14 +95,14 @@ So sánh công bằng giữa bản `v1` (10 lượt) và bản đóng băng `v2`
 | Chỉ số | Bản `v1` (10 runs) | Bản `v2` đóng băng (30 runs) | Thay đổi (`v1 → v2`) |
 | :--- | :---: | :---: | :---: |
 | **Faithfulness (Claude Judge `v2`)** | `77.43% ± 7.19%` | **78.91% ± 11.87%** | **+1.48 pp** *(TC02: +9.1 pp, TC03: +14.7 pp)* |
-| **SRR (tổng / loại trừ TC10)** | `55.47%` / `61.63%` | **55.79%** / **60.85%** | **+0.32 pp** *(TC07 PDF: `27.3% → 73.9%`, **+46.6 pp**)* |
+| **SRR (tổng / loại trừ TC10)** | `55.47%` / `61.63%` | **55.79%** / **60.85%** | **+0.32 pp** *(TC07 PDF: `36.4% → 73.9%`, **+37.5 pp**)* |
 | **Coherence (1–5)** | `3.65 ± 0.31` | **3.84 ± 0.37** | **+0.19** |
 | **Completeness (1–5)** | `2.68 ± 0.62` | **3.17 ± 0.64** | **+0.49** |
 | **Citation Validity** | `100.00%` | **100.00%** | **0.00 pp (duy trì 100%)** |
 | **Chi phí TB / phiên (USD)** | `\$0.0334` | **\$0.0359** | `+\$0.0025` *(vẫn < 36% ngân sách \$0.10)* |
 
 **Các thay đổi đã triển khai & đóng băng trong `v2`:**
-1. `planner_v2.py` + `planner.py`: rút ngắn câu hỏi tìm kiếm thành 5–10 từ khóa neo thực thể chính và **đọc trước 1,200 ký tự đầu của PDF đính kèm** → giúp `TC07` nhảy SRR từ **27.3% → 73.9% (+46.6 pp)**.
+1. `planner_v2.py` + `planner.py`: rút ngắn câu hỏi tìm kiếm thành 5–10 từ khóa neo thực thể chính và **đọc trước 1,200 ký tự đầu của PDF đính kèm** → giúp `TC07` nhảy SRR từ **36.4% → 73.9% (+37.5 pp)**.
 2. `reflector_v2.py`: buộc query lấp lỗ hổng vòng 2–3 giữ đúng thực thể chủ đề, tránh trôi sang bài ngoài miền.
 3. `searcher.py`: fallback sang Tavily (`paper arxiv`, tối đa 2 lần/vòng) khi Semantic Scholar Free Pool trả `429` hoặc `0` kết quả.
 4. `synthesizer_v2.py` + `synthesizer.py`: cấm chèn kiến thức nền ngoài `RETRIEVED FINDINGS`, **chỉ đưa vào `SOURCES CATALOGUE` các nguồn thực sự nằm trong `grounded_findings`** và gắn thẳng thẻ `[^REF_X]` sau từng claim/evidence để giảm gán nhầm nguồn.
