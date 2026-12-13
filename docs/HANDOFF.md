@@ -3,11 +3,15 @@
 > **Đọc file này trước tiên khi bắt đầu phiên làm việc mới.** Tài liệu tóm tắt ngắn gọn hiện trạng thực tế của dự án để coding agent nắm ngay vị trí hiện tại, các thành phần đã hoàn thành, cổng chất lượng hiện có và bước tiếp theo cần làm.
 
 ## 1. Hiện trạng tổng quan
-- **Nhánh chính:** `main` (đồng bộ với `origin/main`).
-- **Mốc hiện tại:** **HOÀN THÀNH TOÀN BỘ PHÁT TRIỂN KỸ THUẬT (`v1.0`): Tuần 3 (`W3-0`..`W3-8`), Tuần 4 (`W4-1`..`W4-10`), Tuần 5 (`W5-1`..`W5-5`, `W5-7`, `W5-8`), Hardening Tuần 7, Khối 1 Đánh giá Thực nghiệm (`W6-1`, `W6-2`, `W6-4`, `W6-5`, `W6-6`) và Khối 2 Đóng gói & Phát hành (`W7-1`, `W7-2`, `W7-3`, `W7-4`, `W7-6` tag `v1.0`).**
-- **Giai đoạn cuối (người dùng làm):** Hoàn thiện bản in báo cáo cuối kỳ, slide bảo vệ và quay video demo (`W7-5`) dựa trên toàn bộ số liệu tại `evaluation/W6_EVALUATION_REPORT.md`, 5 biểu đồ trong `report/weekly/images_week8/`, và chế độ demo dự phòng offline `scripts/run_demo_backend.py --mode golden`.
+- **Nhánh chính:** `main` (đồng bộ với `origin/main`, đã có release tag **`v1.0`**).
+- **Mốc đã hoàn thành:**
+  - **Bản `v1.0` (100% kỹ thuật cốt lõi):** Tuần 3 (`W3-0`..`W3-8`), Tuần 4 (`W4-1`..`W4-10`), Tuần 5 (`W5-1`..`W5-5`, `W5-7`, `W5-8`), Hardening Tuần 7, Khối 1 Đánh giá Thực nghiệm (`W6-1`, `W6-2`, `W6-4`, `W6-5`, `W6-6` — bỏ `W6-3`), và Khối 2 Đóng gói & Phát hành (`W7-1`, `W7-2`, `W7-3`, `W7-4`, `W7-6`).
+  - **Đợt nâng cấp `v1.1` — Khối `P1` (XONG):** Đã build & kiểm chứng chạy thực tế `docker-compose.prod.yml` (**5/5 container `healthy`**, Alembic auto-migration 11 bảng Postgres, Qdrant collection, Neo4j cục bộ, Nginx reverse proxy REST/WS/Swagger/Security Headers, Frontend image `15.3 MB`).
+- **Mốc đang mở tiếp theo (đọc trước khi code):** **[`docs/implementation_plan_v1_1.md`](implementation_plan_v1_1.md)** — triển khai tuần tự **`P2` → `P3` → `P4` → `P5`** cho đợt nâng cấp `v1.1` (Chunking cấu trúc sau HITL 2, HITL 1 thân thiện người mới, HITL 3 Surgical Rewrite / Rollback / Audit Bar / Bounded Re-Search).
+- **Hạng mục cuối kỳ của sinh viên (`W7-5`):** Ghép số liệu `evaluation/W6_EVALUATION_REPORT.md` + 5 biểu đồ `report/weekly/images_week8/` vào báo cáo in nộp, slide bảo vệ và quay video demo (có chế độ offline `scripts/run_demo_backend.py --mode golden`).
 - **Hạng mục tạm gác có chủ đích:**
-  - `W5-6` (Google OAuth2 & UC-13 Phản hồi nguồn): trong `docs/plan.md` ghi rõ *"mở rộng, làm nếu đủ thời gian"*, tạm để sau để ưu tiên benchmark `W6-1`..`W6-6`.
+  - `W5-6` (Google OAuth2 & UC-13 Phản hồi nguồn): trong `docs/plan.md` ghi rõ *"mở rộng, làm nếu đủ thời gian"*.
+  - `W6-3` (so sánh lại baseline Đồ án 2): bỏ qua theo quyết định người dùng.
 
 ## 2. Thứ tự tài liệu gốc (Source of Truth)
 1. `AGENTS.md` — quy tắc bắt buộc (No Citation No Claim, HITL node riêng, không hardcode secret/path, gọi LLM qua `llm_service`, unit test không mạng).
@@ -45,25 +49,37 @@
 - **Mypy Type Check:** `0 errors` trên **77 tệp nguồn** (`cd backend; .\.venv\Scripts\mypy app ..\scripts`), đã gỡ sạch 100% ngoại lệ nợ kỹ thuật trong `backend/pyproject.toml`.
 - **Frontend Build & Security Audit:** `tsc -b && vite build` **PASSED** (0 lỗi TypeScript), `npm run lint` 0 lỗi, `npm audit --omit=dev` **0 vulnerabilities**.
 - **Thực nghiệm Khối 1 (`W6-1`..`W6-6`):** `evaluation/W6_EVALUATION_REPORT.md` & `evaluation/benchmark_summary.md` — 30/30 lượt benchmark chính thức (`benchmark_results.json`), 30 nhãn tay hiệu chỉnh Claude Judge (`calibration_report.json`), 15/15 lượt Ablation (`ablation_*.json`), 3 golden runs (`backend/tests/fixtures/golden_runs/`).
-- **Đóng gói, Bảo mật & Demo Khối 2 (`W7-1`..`W7-6`):** `docker-compose.prod.yml`, `backend/Dockerfile`, `frontend/Dockerfile` + `nginx.conf`, `backend/app/api/middleware.py`, `backend/app/services/golden_replay.py`, `docs/openapi.json`, `docs/security_audit.md`, `uml/d3_component.puml`, `uml/d4_deploy.puml`, `README.md`, tag `v1.0`.
+- **Đóng gói, Bảo mật & Demo Khối 2 (`W7-1`..`W7-6` + `P1` live Docker verify):** `docker-compose.prod.yml` đã build & chạy thực tế 5/5 container `healthy` (`mowsis-prod-postgres`, `mowsis-prod-qdrant`, `mowsis-prod-neo4j`, `mowsis-prod-backend` non-root `uid=1000`, `mowsis-prod-frontend` Alpine+Nginx `15.3 MB`), xác nhận live HTTP `/`, `/health`, `/docs`, `/openapi.json`, `/api/v1/...`, và WebSocket `ws://localhost:3000/ws/...`.
 - **Báo cáo tuần & ảnh minh chứng:** `report/weekly/bao_cao_tuan_3_4.md` + `report/weekly/images/`, `report/weekly/bao_cao_tuan_6.md` + `report/weekly/images_week5/` (7 ảnh), `report/weekly/bao_cao_tuan_7.md` + `report/weekly/images_week7/` (5 ảnh), và `report/weekly/bao_cao_tuan_8.md` + `report/weekly/images_week8/` (5 ảnh).
 
 ## 5. Lưu ý môi trường cục bộ (Windows / PowerShell)
 - **Python venv:** `backend\.venv\Scripts\python.exe` (Python 3.11).
-- **Tệp bí mật:** `backend/.env` (được `.gitignore` chặn) đã có đủ `GOOGLE_API_KEY`, `TAVILY_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `POSTGRES_*`, và thông tin Neo4j Aura Cloud.
-- **Khởi động DB trước khi chạy thật / benchmark:**
+- **Tệp bí mật:** `backend/.env` (được `.gitignore` chặn) đã có đủ `GOOGLE_API_KEY`, `CLAUDE_API_KEY`, `TAVILY_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `POSTGRES_*`, và thông tin Neo4j Aura Cloud.
+- **Chạy Docker Production trọn bộ (1 lệnh):**
+  ```powershell
+  docker compose -f docker-compose.prod.yml --env-file backend/.env up -d --build --wait
+  # Mở http://localhost:3000 (Swagger: http://localhost:3000/docs)
+  # Tắt stack: docker compose -f docker-compose.prod.yml --env-file backend/.env down
+  ```
+- **Khởi động DB dev trước khi chạy local/benchmark:**
   ```powershell
   docker compose --env-file backend/.env up -d postgres qdrant
   backend\.venv\Scripts\python scripts/check_env.py
   ```
-  *(Lưu ý: `docker-compose.yml` dùng `postgres:15-alpine`; gói Neo4j Aura Free có thể tự tạm dừng sau ~72h không hoạt động — cần bấm Resume trên Aura Console nếu `check_env.py` báo `ServiceUnavailable`.)*
+  *(Lưu ý: gói Neo4j Aura Free có thể tự tạm dừng sau ~72h không hoạt động — cần bấm Resume trên Aura Console nếu chạy dev nối Aura; ở `docker-compose.prod.yml` mặc định nối container `neo4j` cục bộ nên không phụ thuộc Aura).*
 - **Chạy chế độ demo UI không cần DB/API:**
   ```powershell
-  backend\.venv\Scripts\python scripts/run_demo_backend.py
+  backend\.venv\Scripts\python scripts/run_demo_backend.py --mode golden --golden-tc TC01
   # Terminal 2:
   cd frontend; npm.cmd run dev
   ```
 
-## 6. Việc còn lại duy nhất trước ngày bảo vệ (`W7-5`)
-1. Đồng bộ tab `Báo cáo tiến độ tuần 8` lên Google Docs ngay khi môi trường mạng Windows hết lỗi TLS Schannel (`SEC_E_UNTRUSTED_ROOT` khi tải CLI `gdocs`).
-2. Ghép số liệu từ `evaluation/W6_EVALUATION_REPORT.md` + 5 biểu đồ trong `report/weekly/images_week8/` vào bản báo cáo cuối kỳ, slide thuyết trình, và quay video demo (có thể dùng chế độ thật hoặc chế độ dự phòng offline `scripts/run_demo_backend.py --mode golden`).
+## 6. Bước tiếp theo khi bắt đầu phiên mới (Checklist `v1.1`)
+1. **Đọc `docs/implementation_plan_v1_1.md` và thực thi lần lượt `P2` → `P5`** (`P1` đã hoàn thành và commit):
+   - **`P2` (HITL 2 / Chunking — 0 đồng API):** Tạo `backend/app/services/chunking.py` (lọc `References`, Markdown/Table-aware recursive splitter giữ header bảng, tiền tố `[Source: Title (Year) | Section: ...]`, ưu tiên `Abstract/Method/Results/Conclusion`) + nối `qdrant_service.py`, `reader.py` + `tests/unit/test_v1_1_chunking.py`.
+   - **`P3` (HITL 1 thân thiện người mới):** Giữ & hiển thị `rationale` + `domain` trong Modal HITL 1, thêm preset `research_goal` (`overview|technical|critical`), toggle `auto_approve_plan`, và luồng `action="replan"` (tối đa 1 lần, Rule 2 không gọi LLM trước `interrupt()`) + `tests/unit/test_v1_1_hitl1.py`.
+   - **`P4` (HITL 3 an toàn & chính xác):** Tạo `backend/app/services/report_sections.py` (Surgical Section Editing khóa mục không chọn + tái dựng Mục 5 `References` bằng Python), thêm `draft_history` + Rollback + Diff + Graceful `BudgetExhaustedError` Fallback + Audit Summary Bar + delimiter `user_feedback` + Bounded Targeted Re-Search (`rewrite_mode="re_search"`, 1 mini-loop <= 2 query / <= 3 nguồn, kiểm tra budget >= 20k) + `tests/unit/test_v1_1_hitl3.py`.
+   - **`P5` (Kiểm thử, đồng bộ Spec/OpenAPI & Phát hành `v1.1`):** Chạy đủ `ruff`, `mypy`, unit tests, Playwright E2E, `vite build`, cập nhật `docs/spec/00_overview.md`, `01_use_cases.md`, `02_data_and_api.md`, `docs/openapi.json`, rebuild kiểm chứng Docker prod và gắn tag `v1.1`. *(Lưu ý: chỉ cập nhật `docs/spec/*` sau khi `P2`–`P4` đã code & test xong để tài liệu luôn phản ánh đúng mã nguồn).*
+2. **Việc bên lề của người dùng (khi sẵn sàng):**
+   - Hoàn thiện sản phẩm bảo vệ `W7-5` (báo cáo cuối kỳ, slide, video demo).
+   - Báo cáo tiến độ Google Docs sẽ làm theo planning riêng của người dùng sau (lưu ý máy Windows đang thiếu Root CA Google Trust Services `GTS Root R1/R4` trong `Cert:\LocalMachine\Root` khiến `gdocs` CLI lỗi `SEC_E_UNTRUSTED_ROOT`; chạy `certutil -generateSSTFromWU roots.sst; certutil -addstore -f root roots.sst` bằng PowerShell Admin trước khi đồng bộ lại).

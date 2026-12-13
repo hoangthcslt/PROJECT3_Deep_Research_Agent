@@ -105,6 +105,7 @@ docker compose -f docker-compose.prod.yml --env-file backend/.env up -d --build
 - **Giao diện Web:** `http://localhost:3000`
 - **API Swagger / OpenAPI:** `http://localhost:3000/docs` (hoặc `http://localhost:8000/docs`)
 - **Healthcheck:** `http://localhost:3000/health`
+- *(Lưu ý Neo4j trong Docker Prod)*: Mặc định `backend` kết nối thẳng tới container `neo4j` cục bộ (`bolt://neo4j:7687`, user/db `neo4j`) ngay cả khi `backend/.env` đang chứa thông tin Neo4j Aura cho môi trường dev. Nếu muốn bản prod nối sang Aura, khai báo thêm `PROD_NEO4J_URI`, `PROD_NEO4J_USER`, `PROD_NEO4J_DATABASE` trong `backend/.env`.
 
 ---
 

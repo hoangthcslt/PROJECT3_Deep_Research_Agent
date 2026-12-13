@@ -3,13 +3,14 @@
 Ngữ cảnh làm việc cho coding agent. Giữ file này ngắn; chi tiết nằm trong `docs/spec/`. **Không** nạp báo cáo LaTeX (dài, dành cho người đọc).
 
 ## Dự án
-Agent AI tự chủ khảo sát tài liệu khoa học CNTT, người dùng duyệt ở 3 điểm (kế hoạch, nguồn, báo cáo), báo cáo có trích dẫn kiểm chứng. Stack: FastAPI + LangGraph + React/Vite + PostgreSQL/Qdrant/Neo4j + Gemini + Semantic Scholar + Tavily. Đồ án 3 (HUST), 7 tuần; hiện **đã hoàn thành Tuần 3–5 (hạ tầng, 5 tools, LangGraph 10 node + 3 HITL, Web API/WS/Frontend/Export/Graph), sẵn sàng bắt đầu Tuần 6 (`W6-1`..`W6-6`: Đánh giá thực nghiệm)**.
+Agent AI tự chủ khảo sát tài liệu khoa học CNTT, người dùng duyệt ở 3 điểm (kế hoạch, nguồn, báo cáo), báo cáo có trích dẫn kiểm chứng. Stack: FastAPI + LangGraph + React/Vite + PostgreSQL/Qdrant/Neo4j + Gemini/Claude + Semantic Scholar + Tavily. Đồ án 3 (HUST), 7 tuần; hiện **đã hoàn thành phát hành `v1.0` (`W3-0`..`W7-6`, benchmark 30 runs + Ablation + Docker Prod `P1` đã build & kiểm chứng 5/5 container `healthy`), đang triển khai đợt nâng cấp `v1.1` (`P2` → `P5` tại `docs/implementation_plan_v1_1.md`)**.
 
 ## Thứ tự ưu tiên khi có mâu thuẫn
 1. `docs/spec/*` (đặc tả hiện hành)  2. `docs/plan.md` (kế hoạch hiện hành)  3. Mã nguồn hiện có.
 
 ## Bản đồ tài liệu (chỉ đọc file cần cho task)
 - `docs/HANDOFF.md`: **đọc trước tiên khi bắt đầu phiên mới** — tóm tắt nhanh tình trạng hiện tại, các thành phần đã làm, lệnh chạy và bước tiếp theo
+- `docs/implementation_plan_v1_1.md`: **kế hoạch đợt nâng cấp `v1.1` đang mở** (`P1` đã xong; tiếp theo làm `P2` Chunking, `P3` HITL 1, `P4` HITL 3, `P5` kiểm thử & phát hành `v1.1`)
 - `docs/spec/00_overview.md`: kiến trúc, đồ thị LangGraph, trạng thái, ngân sách, guardrails, chỉ tiêu, benchmark
 - `docs/spec/01_use_cases.md`: 14 UC (luồng chính, ngoại lệ); sơ đồ PlantUML trong `uml/`
 - `docs/spec/02_data_and_api.md`: bảng DB, Qdrant, Neo4j, REST, WebSocket, state, `.env`
