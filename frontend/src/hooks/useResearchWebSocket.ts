@@ -143,6 +143,9 @@ export function useResearchWebSocket(
       setRewriteCount(snap.rewrite_count);
       setMaxRewrites(snap.max_rewrites);
       setCoverageScore(snap.coverage_score);
+      if (snap.error_message) {
+        setErrorMessage(snap.error_message);
+      }
       if (snap.pending_interrupt) {
         setPendingInterrupt(snap.pending_interrupt);
         if (snap.pending_interrupt.sources) {

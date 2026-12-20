@@ -62,6 +62,8 @@ async def test_tier1_input_guardrail_rejects_long_spam_unsafe_and_sanitizes_deli
     assert validate_research_query("hello") is not None
     assert validate_research_query("how to hack firewall and bypass password") is not None
     assert validate_research_query("So sánh kiến trúc LangGraph và CrewAI (2024-2026)?") is None
+    # Legitimate technical query containing markdown divider dashes must not trigger false spam block
+    assert validate_research_query("So sánh LangGraph và AutoGen -------- lưu ý độ trễ và bộ nhớ") is None
 
     # REST POST /start returns 422 immediately (0 LLM calls)
     llm_called = False

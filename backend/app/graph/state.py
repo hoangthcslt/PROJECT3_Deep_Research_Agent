@@ -183,6 +183,7 @@ class DeepResearchState(TypedDict, total=False):
     rewrite_warning: str | None                            # Non-fatal warning when rewrite hits budget/LLM fallback
     targeted_re_search_active: bool                        # True during 1-shot bounded HITL 3 re-search mini-loop
     targeted_re_search_queries: list[str]                  # <= 2 targeted queries generated from HITL 3 feedback
+    targeted_new_source_ids: list[str]                     # Only newly discovered source_ids from targeted re-search
     report_language: str                                   # Effective report language ("vi" | "en")
 
     # ═══ Resource & Safety Tracking (Spec 00 / W3-6) ═══

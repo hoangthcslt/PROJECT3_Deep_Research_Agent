@@ -65,6 +65,10 @@ export default function ReportView() {
     const load = async () => {
       setIsLoading(true);
       setError(null);
+      setSelectedLang(null);
+      setTranslatedByLang({});
+      setTranslateWarning(null);
+      setActiveCitation(null);
       try {
         const data = await api.getReport(sessionId);
         if (!cancelled) {

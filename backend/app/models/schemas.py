@@ -249,6 +249,7 @@ class ResearchSessionStatusResponse(BaseModel):
     token_budget: int = 150_000
     coverage_score: float = 0.0
     pending_interrupt: dict[str, Any] | None = None
+    error_message: str | None = None
     created_at: str
     updated_at: str
 

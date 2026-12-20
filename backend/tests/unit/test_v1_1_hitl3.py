@@ -402,7 +402,7 @@ async def test_bounded_targeted_re_search_executes_single_mini_loop_and_enforces
 
     async def fake_papers(query: str, **kwargs: Any) -> list[PaperSearchResult]:
         paper_queries_seen.append(query)
-        if len(paper_queries_seen) == 1:
+        if len(paper_queries_seen) <= 3:
             return [
                 PaperSearchResult(
                     paper_id="p_init",
@@ -411,7 +411,15 @@ async def test_bounded_targeted_re_search_executes_single_mini_loop_and_enforces
                     authors=["Alice"],
                     year=2024,
                     url="https://arxiv.org/abs/2401.00001",
-                )
+                ),
+                PaperSearchResult(
+                    paper_id="p_rejected_by_user",
+                    title="Low-Quality Rejected Paper",
+                    abstract="Unrelated noisy paper rejected in HITL 2.",
+                    authors=["Nobody"],
+                    year=2020,
+                    url="https://arxiv.org/abs/2001.99999",
+                ),
             ]
         # During targeted re-search return 5 candidates to verify <= 3 cap!
         return [
@@ -480,8 +488,8 @@ async def test_bounded_targeted_re_search_executes_single_mini_loop_and_enforces
             )
 
         async def generate_text(self, prompt: str, **kwargs: Any) -> LLMResult[str]:
-            has_new = "REF_2" in prompt
-            extra_line = " New H200 benchmark reaches 4800 tok/s [^REF_2]." if has_new else ""
+            has_new = "REF_3" in prompt
+            extra_line = " New H200 benchmark reaches 4800 tok/s [^REF_3]." if has_new else ""
             return LLMResult(
                 data=(
                     "# Agent Survey\n\n"
@@ -507,7 +515,7 @@ async def test_bounded_targeted_re_search_executes_single_mini_loop_and_enforces
     mock_qdrant.search = AsyncMock(
         return_value=[
             {"source_id": "REF_1", "content": "LangGraph baseline and H200 throughput is 4800 tok/s verified in benchmark."},
-            {"source_id": "REF_2", "content": "LangGraph baseline and H200 throughput is 4800 tok/s verified in benchmark."},
+            {"source_id": "REF_3", "content": "LangGraph baseline and H200 throughput is 4800 tok/s verified in benchmark."},
         ]
     )
     monkeypatch.setattr("app.graph.nodes.reader.default_qdrant_service", mock_qdrant)
@@ -526,7 +534,7 @@ async def test_bounded_targeted_re_search_executes_single_mini_loop_and_enforces
                     ExtractedFinding(
                         claim="H200 throughput reaches 4800 tok/s",
                         evidence="H200 throughput is 4800 tok/s",
-                        source_ids=["REF_2"],
+                        source_ids=["REF_3"],
                         confidence_score=0.92,
                     ),
                 ],
@@ -589,11 +597,14 @@ async def test_bounded_targeted_re_search_executes_single_mini_loop_and_enforces
 
         state_after = session_runner.graph.get_state(session_runner._config_for(sid)).values
         assert state_after["targeted_re_search_active"] is False
+        # Source REF_2 rejected by user in HITL 2 must NEVER be re-approved or read during targeted re-search!
+        assert "REF_2" not in state_after["approved_source_ids"]
+        assert "https://arxiv.org/abs/2001.99999" not in read_urls_seen
         new_sources_added = len(state_after["sources"]) - sources_before
         assert 1 <= new_sources_added <= 3
         assert (len(read_urls_seen) - reads_before) <= 3
-        assert "4800 tok/s [^REF_2]" in state_after["report_draft"]
-        assert "[^REF_2]" in state_after["report_draft"].split("## 5.")[-1]
+        assert "4800 tok/s [^REF_3]" in state_after["report_draft"]
+        assert "[^REF_3]" in state_after["report_draft"].split("## 5.")[-1]
 
         # Test 409 Conflict when remaining budget < 20,000 tokens
         rec.tokens_used = 135_000
@@ -893,7 +904,7 @@ def test_vietnamese_utf8_pdf_export_preserves_diacritics() -> None:
     )
     pdf_bytes = render_markdown_to_pdf_bytes(vi_md)
     assert pdf_bytes.startswith(b"%PDF-")
-    assert len(pdf_bytes) > 1000
+    assert 1000 < len(pdf_bytes) < 250_000  # Font subsetting keeps Unicode PDF compact (< 250 KB)
 
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:

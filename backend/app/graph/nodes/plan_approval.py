@@ -35,8 +35,12 @@ async def plan_approval_node(state: DeepResearchState) -> dict[str, Any]:
     if state.get("plan_approved", False):
         return {"status": "SEARCHING"}
 
-    # Auto-approve when explicitly requested AND no out-of-domain scope warning needs user confirmation
-    if state.get("auto_approve_plan", False) and not state.get("scope_warning"):
+    # Auto-approve when explicitly requested, first pass (not after replan), and no scope warning
+    if (
+        state.get("auto_approve_plan", False)
+        and not state.get("scope_warning")
+        and int(state.get("replan_count", 0)) == 0
+    ):
         logger.info("⚡ HITL 1: Auto-approving research plan (auto_approve_plan=True, no scope warning)")
         return {
             "plan_approved": True,

@@ -65,6 +65,7 @@ class SessionRecord:
     output_language: str = "auto"
     translated_drafts: dict[str, dict[str, Any]] = field(default_factory=dict)
     pending_interrupt: dict[str, Any] | None = None
+    error_message: str | None = None
     last_resumed_interrupt_key: str | None = None
     loop_count: int = 0
     replan_count: int = 0
@@ -210,6 +211,9 @@ class ResearchSessionRunner:
                 rec.replan_count = int(values.get("replan_count", rec.replan_count))
                 rec.rewrite_count = int(values.get("rewrite_count", rec.rewrite_count))
                 rec.coverage_score = float(values.get("coverage_score", rec.coverage_score))
+                restored_errors = values.get("errors")
+                if rec.status == SessionStatus.FAILED.value and isinstance(restored_errors, list) and restored_errors:
+                    rec.error_message = str(restored_errors[-1])
                 interrupt_val = self._extract_interrupt(state_snap)
                 if interrupt_val is not None:
                     rec.pending_interrupt = interrupt_val
@@ -396,6 +400,7 @@ class ResearchSessionRunner:
             "rewrite_warning": None,
             "targeted_re_search_active": False,
             "targeted_re_search_queries": [],
+            "targeted_new_source_ids": [],
             "report_language": "",
             "tokens_used": 0,
             "input_tokens": 0,
@@ -538,10 +543,12 @@ class ResearchSessionRunner:
 
             if terminal_status == SessionStatus.FAILED.value:
                 errors = values.get("errors", []) if isinstance(values, dict) else []
+                err_msg = str(errors[-1]) if errors else "Research session failed."
+                record.error_message = err_msg
                 await self._ws.emit(
                     sid,
                     "ERROR",
-                    {"message": errors[-1] if errors else "Research session failed.", "errors": errors},
+                    {"message": err_msg, "errors": errors},
                 )
             elif terminal_status == SessionStatus.CANCELLED.value:
                 await self._ws.emit(sid, "RESEARCH_COMPLETED", {"status": "CANCELLED"})
@@ -566,6 +573,7 @@ class ResearchSessionRunner:
         except Exception as exc:
             logger.exception("Unhandled error in session %s: %s", sid, exc)
             record.status = SessionStatus.FAILED.value
+            record.error_message = str(exc)
             record.pending_interrupt = None
             record.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
             await self._persist_session_snapshot(record)
@@ -777,6 +785,7 @@ class ResearchSessionRunner:
             "token_budget": settings.session_token_budget,
             "coverage_score": rec.coverage_score,
             "pending_interrupt": rec.pending_interrupt,
+            "error_message": rec.error_message,
             "created_at": rec.created_at,
             "updated_at": rec.updated_at,
         }
@@ -821,8 +830,24 @@ class ResearchSessionRunner:
                 if report_fallback:
                     raw_sources = list(report_fallback.get("citations") or [])
 
-            # Resolve version and source markdown
-            if history:
+            # Resolve version, source markdown, and cache key.
+            # When session is COMPLETED and caller did not pin a historical version,
+            # always translate the actual finalized `final_report` (respecting any HITL 3 rollback!).
+            use_final_published = rec.status == SessionStatus.COMPLETED.value and version is None
+            if use_final_published:
+                source_markdown = str(
+                    values.get("final_report")
+                    or values.get("report_draft")
+                    or values.get("report")
+                    or ""
+                )
+                if not source_markdown:
+                    report_fallback = await self.aget_report_data(session_id)
+                    if report_fallback:
+                        source_markdown = str(report_fallback.get("markdown_content") or "")
+                resolved_ver = len(history) - 1 if history else 0
+                cache_key = f"final_{target_language}"
+            elif history:
                 resolved_ver = version if version is not None else len(history) - 1
                 matched_entry = next(
                     (e for e in history if int(e.get("version", -1)) == resolved_ver),
@@ -831,6 +856,7 @@ class ResearchSessionRunner:
                 if matched_entry is None:
                     raise SessionValidationError(f"Draft version v{resolved_ver} not found.")
                 source_markdown = str(matched_entry.get("markdown") or "")
+                cache_key = f"v{resolved_ver}_{target_language}"
             else:
                 resolved_ver = 0 if version is None else version
                 if resolved_ver != 0:
@@ -846,6 +872,7 @@ class ResearchSessionRunner:
                     report_fallback = await self.aget_report_data(session_id)
                     if report_fallback:
                         source_markdown = str(report_fallback.get("markdown_content") or "")
+                cache_key = f"v{resolved_ver}_{target_language}"
 
             if not source_markdown.strip():
                 raise SessionConflictError("No report content available yet to translate.")
@@ -866,7 +893,6 @@ class ResearchSessionRunner:
                 }
 
             # Cache hit -> instant return with 0 LLM calls
-            cache_key = f"v{resolved_ver}_{target_language}"
             if cache_key in rec.translated_drafts:
                 cached = rec.translated_drafts[cache_key]
                 return {
@@ -946,11 +972,12 @@ class ResearchSessionRunner:
         markdown = values.get("final_report") or values.get("report_draft") or values.get("report")
         if markdown:
             if lang in ("vi", "en"):
-                history = list(values.get("draft_history") or [])
-                latest_ver = len(history) - 1 if history else 0
-                cached = rec.translated_drafts.get(f"v{latest_ver}_{lang}")
+                cached = rec.translated_drafts.get(f"final_{lang}")
                 if not cached:
-                    # Fallback to any cached translation matching target lang
+                    history = list(values.get("draft_history") or [])
+                    latest_ver = len(history) - 1 if history else 0
+                    cached = rec.translated_drafts.get(f"v{latest_ver}_{lang}")
+                if not cached and detect_report_language(str(markdown)) != lang:
                     cached = next(
                         (v for v in reversed(list(rec.translated_drafts.values())) if v.get("target_language") == lang),
                         None,

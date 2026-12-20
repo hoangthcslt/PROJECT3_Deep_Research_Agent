@@ -283,6 +283,7 @@ async def searcher_node(
     return {
         "sources": new_sources,
         "sources_found": new_sources,
+        "targeted_new_source_ids": [s.source_id for s in new_sources] if is_targeted else [],
         "status": "WAITING_SOURCE_CURATION",
         "errors": errors,
     }

@@ -87,17 +87,25 @@ async def reader_node(
     vector_db = qdrant or default_qdrant_service
 
     # Filter to approved sources not yet ingested in prior loops
-    sources_to_read = [
-        s
-        for s in all_sources
-        if s.source_id in approved_ids and s.source_id not in already_read_ids
-    ]
+    is_targeted = bool(state.get("targeted_re_search_active", False))
+    targeted_new_set = set(state.get("targeted_new_source_ids") or [])
+    if is_targeted and targeted_new_set:
+        sources_to_read = [
+            s
+            for s in all_sources
+            if s.source_id in targeted_new_set and s.source_id not in already_read_ids
+        ]
+    else:
+        sources_to_read = [
+            s
+            for s in all_sources
+            if s.source_id in approved_ids and s.source_id not in already_read_ids
+        ]
 
     documents_read: list[dict[str, Any]] = []
     extra_sources: list[SourceMetadata] = []
     errors: list[str] = []
     docs_processed = 0
-    is_targeted = bool(state.get("targeted_re_search_active", False))
     doc_read_cap = 3 if is_targeted else settings.max_documents_to_read
 
     def _usable_snippet(snippet: str | None) -> str:

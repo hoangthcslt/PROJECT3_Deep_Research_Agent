@@ -245,4 +245,14 @@ def render_markdown_to_pdf_bytes(markdown_text: str) -> bytes:
         writer.end_page()
 
     writer.close()
-    return out_buffer.getvalue()
+    raw_pdf = out_buffer.getvalue()
+    # Subset embedded TrueType fonts so Unicode PDFs stay lightweight (~50-80 KB instead of ~1.5 MB)
+    try:
+        pdf_doc = pymupdf.open(stream=raw_pdf, filetype="pdf")
+        try:
+            pdf_doc.subset_fonts()
+            return bytes(pdf_doc.tobytes(garbage=3, deflate=True))
+        finally:
+            pdf_doc.close()
+    except Exception:
+        return raw_pdf

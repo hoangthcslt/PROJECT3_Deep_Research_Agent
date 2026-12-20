@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 MAX_RESEARCH_QUERY_LENGTH = 2000
 _MEANINGFUL_WORD_RE = re.compile(r"[^\W_]+", flags=re.UNICODE)
-_REPEATED_CHAR_SPAM_RE = re.compile(r"(.)\1{7,}")
+_REPEATED_CHAR_SPAM_RE = re.compile(r"([A-Za-z0-9À-ỹ])\1{7,}")
 
 # Topics that should be immediately rejected
 UNSAFE_PATTERNS = [
