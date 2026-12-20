@@ -3,7 +3,7 @@
   "info": {
     "title": "Mowsis Deep Research Agent API",
     "description": "Autonomous IT scientific literature survey agent built on FastAPI + LangGraph (10 nodes: 7 cognitive nodes + 3 independent HITL interrupt checkpoints) enforcing 'No Citation, No Claim', SessionBudget hard limits, and real-time WebSocket v1 streaming.",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "paths": {
     "/api/v1/research/start": {
@@ -54,7 +54,7 @@
           "Research"
         ],
         "summary": "Upload Pdf",
-        "description": "POST /api/v1/research/upload-pdf\nSafely validate MIME/magic bytes (%PDF-), size (<= 25 MB), sanitize filename,\nand store outside the web root (W5-7).",
+        "description": "POST /api/v1/research/upload-pdf\nSafely validate MIME/magic bytes (%PDF-), size (<= 25 MB), sanitize filename,\nand store outside the web root (W5-7).\n\nSupports both:\n- Upload-first flow (`session_id` omitted): stores in `_pending` and returns `file_id`\n  to pass into `POST /api/v1/research/start` as `uploaded_file_ids`.\n- Legacy post-start flow (`session_id` provided): verifies session exists and attaches immediately.",
         "operationId": "upload_pdf_api_v1_research_upload_pdf_post",
         "requestBody": {
           "content": {
@@ -231,6 +231,59 @@
         }
       }
     },
+    "/api/v1/research/{session_id}/translate": {
+      "post": {
+        "tags": [
+          "Research"
+        ],
+        "summary": "Translate Research Report",
+        "description": "POST /api/v1/research/{session_id}/translate\nOn-demand Protected-Token translation between Vietnamese and English (cached per version+language).\nAvailable while paused at HITL 3 (`WAITING_REPORT_APPROVAL`) or after completion (`COMPLETED`).",
+        "operationId": "translate_research_report_api_v1_research__session_id__translate_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportTranslateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTranslateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/research/{session_id}/report": {
       "get": {
         "tags": [
@@ -323,7 +376,7 @@
           "Export"
         ],
         "summary": "Export Report",
-        "description": "GET /api/v1/research/{session_id}/export?format=md|pdf|bib\nExport the research report or BibTeX references.",
+        "description": "GET /api/v1/research/{session_id}/export?format=md|pdf|bib[&lang=vi|en]\nExport the research report or BibTeX references.",
         "operationId": "export_report_api_v1_research__session_id__export_get",
         "parameters": [
           {
@@ -344,6 +397,23 @@
               "pattern": "^(md|pdf|bib)$",
               "default": "md",
               "title": "Format"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(vi|en)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lang"
             }
           }
         ],
@@ -445,14 +515,20 @@
             "title": "File"
           },
           "session_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Session Id"
           }
         },
         "type": "object",
         "required": [
-          "file",
-          "session_id"
+          "file"
         ],
         "title": "Body_upload_pdf_api_v1_research_upload_pdf_post"
       },
@@ -497,6 +573,104 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "ReportTranslateRequest": {
+        "properties": {
+          "target_language": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "title": "Target Language",
+            "description": "Target language: 'vi' or 'en'"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "description": "Optional draft version index to translate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_language"
+        ],
+        "title": "ReportTranslateRequest",
+        "description": "Request body for POST /api/v1/research/{session_id}/translate"
+      },
+      "ReportTranslateResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "target_language": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "title": "Target Language"
+          },
+          "markdown_content": {
+            "type": "string",
+            "title": "Markdown Content"
+          },
+          "cached": {
+            "type": "boolean",
+            "title": "Cached",
+            "default": false
+          },
+          "citations_preserved": {
+            "type": "boolean",
+            "title": "Citations Preserved",
+            "default": true
+          },
+          "missing_citations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Citations"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          },
+          "tokens_used": {
+            "type": "integer",
+            "title": "Tokens Used",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "version",
+          "target_language",
+          "markdown_content"
+        ],
+        "title": "ReportTranslateResponse",
+        "description": "Response body for POST /api/v1/research/{session_id}/translate"
+      },
       "ResearchReportResponse": {
         "properties": {
           "session_id": {
@@ -539,7 +713,7 @@
           "action": {
             "type": "string",
             "title": "Action",
-            "description": "'approve', 'modify', 'rewrite', 'cancel'"
+            "description": "'approve', 'modify', 'replan', 'rewrite', 'cancel'"
           },
           "payload": {
             "additionalProperties": true,
@@ -600,6 +774,45 @@
               }
             ],
             "title": "Sections"
+          },
+          "rewrite_mode": {
+            "type": "string",
+            "enum": [
+              "rewrite_only",
+              "re_search"
+            ],
+            "title": "Rewrite Mode",
+            "description": "HITL 3 rewrite mode: 'rewrite_only' (existing findings) or 're_search' (bounded 1-loop search)",
+            "default": "rewrite_only"
+          },
+          "selected_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Version",
+            "description": "Optional draft version index (0, 1, 2) to finalize/rollback on HITL 3 approval"
+          },
+          "selected_language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "vi",
+                  "en"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Language",
+            "description": "Optional cached translated language ('vi' | 'en') to finalize on HITL 3 approval"
           }
         },
         "type": "object",
@@ -694,6 +907,7 @@
         "properties": {
           "question": {
             "type": "string",
+            "maxLength": 2000,
             "minLength": 5,
             "title": "Question",
             "description": "The research question"
@@ -738,6 +952,42 @@
             "type": "array",
             "title": "Urls",
             "description": "Optional list of URLs for the agent to prioritize reading"
+          },
+          "uploaded_file_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Uploaded File Ids",
+            "description": "Optional pre-uploaded PDF file IDs returned by POST /api/v1/research/upload-pdf"
+          },
+          "research_goal": {
+            "type": "string",
+            "enum": [
+              "overview",
+              "technical",
+              "critical"
+            ],
+            "title": "Research Goal",
+            "description": "Research orientation: 'overview' (intro/taxonomy), 'technical' (SOTA/benchmarks), or 'critical' (limitations/gaps)",
+            "default": "technical"
+          },
+          "auto_approve_plan": {
+            "type": "boolean",
+            "title": "Auto Approve Plan",
+            "description": "If True, skips HITL 1 interrupt unless a domain scope warning requires human confirmation",
+            "default": false
+          },
+          "output_language": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "vi",
+              "en"
+            ],
+            "title": "Output Language",
+            "description": "Target report synthesis language: 'auto' (match query), 'vi' (Vietnamese), or 'en' (English)",
+            "default": "auto"
           }
         },
         "type": "object",

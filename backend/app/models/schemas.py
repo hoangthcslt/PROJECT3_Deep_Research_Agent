@@ -3,7 +3,7 @@ Pydantic v2 models for data contracts across the entire pipeline.
 Maps directly from brainstorm: tool_api_data_contracts.md
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -21,6 +21,10 @@ class ResearchSubQuestion(BaseModel):
     status: str = Field(
         default="pending",
         description="Status: 'pending', 'completed', 'failed'"
+    )
+    rationale: str = Field(
+        default="",
+        description="Short user-language explanation of why this sub-question matters",
     )
 
 
@@ -150,7 +154,7 @@ class PDFParseResult(BaseModel):
 
 class ResearchStartRequest(BaseModel):
     """Request body for POST /api/v1/research/start"""
-    question: str = Field(min_length=5, description="The research question")
+    question: str = Field(min_length=5, max_length=2000, description="The research question")
     depth: str = Field(
         default="standard",
         pattern="^(quick|standard|deep)$",
@@ -162,6 +166,22 @@ class ResearchStartRequest(BaseModel):
         default_factory=list,
         description="Optional list of URLs for the agent to prioritize reading",
     )
+    uploaded_file_ids: list[str] = Field(
+        default_factory=list,
+        description="Optional pre-uploaded PDF file IDs returned by POST /api/v1/research/upload-pdf",
+    )
+    research_goal: Literal["overview", "technical", "critical"] = Field(
+        default="technical",
+        description="Research orientation: 'overview' (intro/taxonomy), 'technical' (SOTA/benchmarks), or 'critical' (limitations/gaps)",
+    )
+    auto_approve_plan: bool = Field(
+        default=False,
+        description="If True, skips HITL 1 interrupt unless a domain scope warning requires human confirmation",
+    )
+    output_language: Literal["auto", "vi", "en"] = Field(
+        default="auto",
+        description="Target report synthesis language: 'auto' (match query), 'vi' (Vietnamese), or 'en' (English)",
+    )
 
 
 class ResearchStartResponse(BaseModel):
@@ -172,7 +192,7 @@ class ResearchStartResponse(BaseModel):
 
 class ResearchResumeRequest(BaseModel):
     """Request body for POST /api/v1/research/{session_id}/resume (HITL response)"""
-    action: str = Field(description="'approve', 'modify', 'rewrite', 'cancel'")
+    action: str = Field(description="'approve', 'modify', 'replan', 'rewrite', 'cancel'")
     payload: dict[str, Any] = Field(
         default_factory=dict,
         description="Modified plan, approved_source_ids, or rewrite feedback & sections",
@@ -182,6 +202,38 @@ class ResearchResumeRequest(BaseModel):
     approved_source_ids: list[str] | None = None
     feedback: str | None = None
     sections: list[str] | None = None
+    rewrite_mode: Literal["rewrite_only", "re_search"] = Field(
+        default="rewrite_only",
+        description="HITL 3 rewrite mode: 'rewrite_only' (existing findings) or 're_search' (bounded 1-loop search)",
+    )
+    selected_version: int | None = Field(
+        default=None,
+        ge=0,
+        description="Optional draft version index (0, 1, 2) to finalize/rollback on HITL 3 approval",
+    )
+    selected_language: Literal["vi", "en"] | None = Field(
+        default=None,
+        description="Optional cached translated language ('vi' | 'en') to finalize on HITL 3 approval",
+    )
+
+
+class ReportTranslateRequest(BaseModel):
+    """Request body for POST /api/v1/research/{session_id}/translate"""
+    target_language: Literal["vi", "en"] = Field(description="Target language: 'vi' or 'en'")
+    version: int | None = Field(default=None, ge=0, description="Optional draft version index to translate")
+
+
+class ReportTranslateResponse(BaseModel):
+    """Response body for POST /api/v1/research/{session_id}/translate"""
+    session_id: str
+    version: int
+    target_language: Literal["vi", "en"]
+    markdown_content: str
+    cached: bool = False
+    citations_preserved: bool = True
+    missing_citations: list[str] = Field(default_factory=list)
+    warning: str | None = None
+    tokens_used: int = 0
 
 
 class ResearchSessionStatusResponse(BaseModel):

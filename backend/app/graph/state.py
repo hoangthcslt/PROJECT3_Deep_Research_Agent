@@ -126,10 +126,19 @@ class DeepResearchState(TypedDict, total=False):
     year_range: tuple[int | None, int | None] | None       # (year_from, year_to)
     user_uploaded_files: list[str]                         # File paths to local PDFs
     priority_urls: list[str]                               # Optional user-supplied priority URLs
+    output_language: str                                   # "auto" | "vi" | "en"
 
     # ═══ Planning & HITL 1 ═══
     research_plan: list[ResearchSubQuestion]               # 3-5 sub-questions
     plan_approved: bool
+    normalized_topic: str                                  # Distilled <= 200 char title for downstream nodes
+    scope_status: str                                      # "in_scope" | "interdisciplinary_it" | "out_of_domain" | "non_research"
+    scope_warning: str | None                              # Soft warning when out_of_domain & STRICT_IT_DOMAIN=False
+    research_goal: str                                     # "overview" | "technical" | "critical"
+    research_domain: str                                   # Classified domain from PlannerResult
+    auto_approve_plan: bool                                # Skip HITL 1 interrupt when True (unless scope_warning)
+    plan_feedback: str | None                              # Natural-language guidance for 1-shot replan
+    replan_count: int                                      # Current replan count (0..1)
 
     # ═══ Sourcing & HITL 2 ═══
     # Primary field per Spec 02: `sources`
@@ -170,6 +179,11 @@ class DeepResearchState(TypedDict, total=False):
     max_rewrites: int                                      # Hard limit (default 2)
     rewrite_sections: list[str]                            # Specific section titles to rewrite
     citation_audit: dict[str, Any]                         # Citation Guard audit summary
+    draft_history: list[dict[str, Any]]                    # Versioned HITL 3 draft snapshots (v0, v1, v2)
+    rewrite_warning: str | None                            # Non-fatal warning when rewrite hits budget/LLM fallback
+    targeted_re_search_active: bool                        # True during 1-shot bounded HITL 3 re-search mini-loop
+    targeted_re_search_queries: list[str]                  # <= 2 targeted queries generated from HITL 3 feedback
+    report_language: str                                   # Effective report language ("vi" | "en")
 
     # ═══ Resource & Safety Tracking (Spec 00 / W3-6) ═══
     tokens_used: int                                       # Cumulative total token consumption

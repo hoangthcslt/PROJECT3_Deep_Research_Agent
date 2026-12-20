@@ -10,16 +10,22 @@ import { Link, useParams } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
   Download,
   ExternalLink,
   FileCode2,
   FileText,
+  Languages,
   Network,
 } from "lucide-react";
 import { api } from "../services/api";
-import type { ResearchReportResponse, SourceMetadata } from "../types/research";
+import type { ReportLanguage, ResearchReportResponse, SourceMetadata } from "../types/research";
+
+function detectReportLang(text: string): ReportLanguage {
+  return /[ăâđêôơưàáạảãèéẹẻẽìíịỉĩòóọỏõùúụủũỳýỵỷỹ]/i.test(text) ? "vi" : "en";
+}
 
 function slugify(text: string): string {
   return text
@@ -45,6 +51,12 @@ export default function ReportView() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<string | null>(null);
   const [activeCitation, setActiveCitation] = useState<SourceMetadata | null>(null);
+  const [selectedLang, setSelectedLang] = useState<ReportLanguage | null>(null);
+  const [translatedByLang, setTranslatedByLang] = useState<
+    Partial<Record<ReportLanguage, { markdown: string; warning?: string | null }>>
+  >({});
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translateWarning, setTranslateWarning] = useState<string | null>(null);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -75,7 +87,46 @@ export default function ReportView() {
     };
   }, [sessionId]);
 
-  const markdownContent = reportData?.markdown_content || "";
+  const baseMarkdown = reportData?.markdown_content || "";
+  const nativeLang: ReportLanguage = detectReportLang(baseMarkdown);
+  const effectiveLang: ReportLanguage = selectedLang || nativeLang;
+  const markdownContent =
+    selectedLang && selectedLang !== nativeLang && translatedByLang[selectedLang]
+      ? translatedByLang[selectedLang]!.markdown
+      : baseMarkdown;
+
+  const handleLanguageSwitch = async (targetLang: ReportLanguage) => {
+    if (!sessionId || !reportData || targetLang === effectiveLang) return;
+    setExportError(null);
+    setTranslateWarning(null);
+
+    if (targetLang === nativeLang) {
+      setSelectedLang(null);
+      return;
+    }
+
+    const cached = translatedByLang[targetLang];
+    if (cached) {
+      setSelectedLang(targetLang);
+      setTranslateWarning(cached.warning || null);
+      return;
+    }
+
+    setIsTranslating(true);
+    try {
+      const res = await api.translateReport(sessionId, targetLang);
+      setTranslatedByLang((prev) => ({
+        ...prev,
+        [targetLang]: { markdown: res.markdown_content, warning: res.warning },
+      }));
+      setSelectedLang(targetLang);
+      setTranslateWarning(res.warning || null);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Dịch báo cáo thất bại.");
+    } finally {
+      setIsTranslating(false);
+    }
+  };
 
   const citationsById = useMemo(() => {
     const map = new Map<string, SourceMetadata>();
@@ -104,7 +155,11 @@ export default function ReportView() {
     setExportError(null);
     setExportingFormat(format);
     try {
-      const blob = await api.exportReport(sessionId, format);
+      const blob = await api.exportReport(
+        sessionId,
+        format,
+        selectedLang ? effectiveLang : undefined
+      );
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -174,6 +229,25 @@ export default function ReportView() {
         <div className="export-bar">
           <h2>📄 Báo cáo Khảo sát Khoa học</h2>
           <div className="export-buttons">
+            <div className="bilingual-switcher">
+              <Languages size={14} />
+              <button
+                type="button"
+                className={`lang-mini-btn ${effectiveLang === "vi" ? "active" : ""}`}
+                disabled={!reportData || isTranslating}
+                onClick={() => handleLanguageSwitch("vi")}
+              >
+                🇻🇳 Tiếng Việt
+              </button>
+              <button
+                type="button"
+                className={`lang-mini-btn ${effectiveLang === "en" ? "active" : ""}`}
+                disabled={!reportData || isTranslating}
+                onClick={() => handleLanguageSwitch("en")}
+              >
+                🇬🇧 English
+              </button>
+            </div>
             {sessionId && (
               <Link to={`/graph/${sessionId}`} className="btn-secondary-sm">
                 <Network size={14} /> Đồ thị tri thức
@@ -203,6 +277,17 @@ export default function ReportView() {
           </div>
         </div>
 
+        {isTranslating && (
+          <div className="translating-banner">
+            ⏳ Đang dịch báo cáo & kiểm định trích dẫn...
+          </div>
+        )}
+        {translateWarning && (
+          <div className="scope-warning-banner" role="alert">
+            <AlertTriangle size={16} />
+            <div>{translateWarning}</div>
+          </div>
+        )}
         {exportError && <div className="error-message">{exportError}</div>}
 
         <article className="markdown-body">

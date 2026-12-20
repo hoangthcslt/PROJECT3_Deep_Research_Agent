@@ -278,9 +278,18 @@ class GoldenReplayLLM:
         if "[HITL 3 REWRITE INSTRUCTIONS]" in prompt:
             prior_nums = [int(n) for n in re.findall(r"Bản hiệu chỉnh #(\d+)", prompt)]
             rev_num = max(prior_nums, default=0) + 1
+            fb_delim = re.search(
+                r"<<<REVIEWER_FEEDBACK_START>>>\s*(.*?)\s*<<<REVIEWER_FEEDBACK_END>>>",
+                prompt,
+                flags=re.DOTALL,
+            )
             fb_match = re.search(r"Reviewer Feedback:\s*(.+)", prompt)
             sec_match = re.search(r"requested revisions for\s*(.+)\.", prompt)
-            feedback_text = fb_match.group(1).strip() if fb_match else "Đã điều chỉnh theo yêu cầu."
+            feedback_text = (
+                fb_delim.group(1).strip()
+                if fb_delim
+                else (fb_match.group(1).strip() if fb_match else "Đã điều chỉnh theo yêu cầu.")
+            )
             sections_text = sec_match.group(1).strip() if sec_match else "toàn bộ báo cáo"
             sources = list(rec.get("sources") or [])
             first_ref = str(sources[0].get("source_id") if sources else "REF_1")
@@ -288,11 +297,27 @@ class GoldenReplayLLM:
                 f"> **Bản hiệu chỉnh #{rev_num}** ({sections_text}): "
                 f"Đã cập nhật phân tích theo phản hồi \"{feedback_text}\" dựa trên bằng chứng [^{first_ref}].\n\n"
             )
-            lines = report_md.splitlines()
-            if lines and lines[0].startswith("#"):
-                report_md = lines[0] + "\n\n" + banner + "\n".join(lines[1:]).lstrip()
+            if "[HITL 3 SURGICAL SECTION REWRITE]" in prompt:
+                target_match = re.search(
+                    r"<<<TARGET_SECTIONS_START>>>\s*(.*?)\s*<<<TARGET_SECTIONS_END>>>",
+                    prompt,
+                    flags=re.DOTALL,
+                )
+                if target_match:
+                    target_md = target_match.group(1).strip()
+                    t_lines = target_md.splitlines()
+                    if t_lines and t_lines[0].startswith("## "):
+                        report_md = t_lines[0] + "\n\n" + banner + "\n".join(t_lines[1:]).lstrip()
+                    else:
+                        report_md = banner + target_md
+                else:
+                    report_md = banner + report_md
             else:
-                report_md = banner + report_md
+                lines = report_md.splitlines()
+                if lines and lines[0].startswith("#"):
+                    report_md = lines[0] + "\n\n" + banner + "\n".join(lines[1:]).lstrip()
+                else:
+                    report_md = banner + report_md
 
         in_tok = int(rec.get("input_tokens") or 2400)
         out_tok = int(rec.get("output_tokens") or 1200)

@@ -5,6 +5,8 @@
 import type {
   GraphData,
   GraphNodeDetail,
+  ReportLanguage,
+  ReportTranslateResponse,
   ResearchReportResponse,
   ResearchResumeRequest,
   ResearchSessionStatusResponse,
@@ -52,14 +54,16 @@ class ApiService {
     });
   }
 
-  /** POST /research/upload-pdf */
+  /** POST /research/upload-pdf (supports upload-first without sessionId or legacy with sessionId) */
   async uploadPdf(
-    sessionId: string,
-    file: File
+    file: File,
+    sessionId?: string
   ): Promise<{ file_id: string; filename: string; size_bytes: number; status: string }> {
     const formData = new FormData();
     formData.append("file", file);
-    formData.append("session_id", sessionId);
+    if (sessionId) {
+      formData.append("session_id", sessionId);
+    }
 
     const response = await fetch(`${this.baseUrl}/research/upload-pdf`, {
       method: "POST",
@@ -102,10 +106,30 @@ class ApiService {
     return this.request<ResearchReportResponse>(`/research/${sessionId}/report`);
   }
 
-  /** GET /research/{sessionId}/export?format=md|pdf|bib */
-  async exportReport(sessionId: string, format: "md" | "pdf" | "bib"): Promise<Blob> {
+  /** POST /research/{sessionId}/translate */
+  async translateReport(
+    sessionId: string,
+    targetLanguage: ReportLanguage,
+    version?: number
+  ): Promise<ReportTranslateResponse> {
+    return this.request<ReportTranslateResponse>(`/research/${sessionId}/translate`, {
+      method: "POST",
+      body: JSON.stringify({
+        target_language: targetLanguage,
+        ...(version !== undefined ? { version } : {}),
+      }),
+    });
+  }
+
+  /** GET /research/{sessionId}/export?format=md|pdf|bib[&lang=vi|en] */
+  async exportReport(
+    sessionId: string,
+    format: "md" | "pdf" | "bib",
+    lang?: ReportLanguage
+  ): Promise<Blob> {
+    const langQuery = lang ? `&lang=${lang}` : "";
     const response = await fetch(
-      `${this.baseUrl}/research/${sessionId}/export?format=${format}`
+      `${this.baseUrl}/research/${sessionId}/export?format=${format}${langQuery}`
     );
 
     if (!response.ok) {

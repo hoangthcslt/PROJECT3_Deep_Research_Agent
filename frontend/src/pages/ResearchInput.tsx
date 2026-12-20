@@ -7,13 +7,14 @@
 
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { Calendar, Link2, Search, Sparkles, UploadCloud } from "lucide-react";
+import { Calendar, Compass, Languages, Link2, Search, Sparkles, UploadCloud } from "lucide-react";
 import { api } from "../services/api";
-import type { ResearchStartRequest } from "../types/research";
+import type { OutputLanguage, ResearchGoal, ResearchStartRequest } from "../types/research";
 
 type Depth = "quick" | "standard" | "deep";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
+const MAX_QUESTION_CHARS = 2000;
 
 const DEPTH_OPTIONS: { value: Depth; label: string; description: string; loops: string }[] = [
   { value: "quick", label: "⚡ Quick", description: "Tổng quan nhanh", loops: "1 vòng" },
@@ -21,10 +22,37 @@ const DEPTH_OPTIONS: { value: Depth; label: string; description: string; loops: 
   { value: "deep", label: "🔬 Deep", description: "Học thuật chuyên sâu", loops: "3 vòng" },
 ];
 
+const GOAL_OPTIONS: { value: ResearchGoal; label: string; description: string }[] = [
+  {
+    value: "overview",
+    label: "🌱 Nhập môn & Tổng quan",
+    description: "Khái niệm nền tảng, phân loại & ứng dụng thực tế",
+  },
+  {
+    value: "technical",
+    label: "⚙️ So sánh Kỹ thuật",
+    description: "Kiến trúc, SOTA & benchmark định lượng (mặc định)",
+  },
+  {
+    value: "critical",
+    label: "🧭 Phản biện & Khoảng trống",
+    description: "Hạn chế, mâu thuẫn & hướng nghiên cứu mở",
+  },
+];
+
+const LANGUAGE_OPTIONS: { value: OutputLanguage; label: string }[] = [
+  { value: "auto", label: "🌐 Tự động" },
+  { value: "vi", label: "🇻🇳 Tiếng Việt" },
+  { value: "en", label: "🇬🇧 English" },
+];
+
 export default function ResearchInput() {
   const navigate = useNavigate();
   const [question, setQuestion] = useState("");
   const [depth, setDepth] = useState<Depth>("standard");
+  const [researchGoal, setResearchGoal] = useState<ResearchGoal>("technical");
+  const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>("auto");
+  const [autoApprovePlan, setAutoApprovePlan] = useState(false);
   const [yearFrom, setYearFrom] = useState<string>("2020");
   const [yearTo, setYearTo] = useState<string>("2026");
   const [urls, setUrls] = useState<string[]>([""]);
@@ -39,6 +67,13 @@ export default function ResearchInput() {
     if (trimmed.length < 5) {
       setQuestionInvalid(true);
       setError("Đề tài nghiên cứu không được để trống (tối thiểu 5 ký tự).");
+      return;
+    }
+    if (trimmed.length > MAX_QUESTION_CHARS) {
+      setQuestionInvalid(true);
+      setError(
+        `Đề tài vượt quá ${MAX_QUESTION_CHARS} ký tự. Hãy tóm tắt ngắn gọn và tải tài liệu dài dưới dạng PDF (<= 25 MB).`
+      );
       return;
     }
 
@@ -61,20 +96,26 @@ export default function ResearchInput() {
     setError("");
 
     try {
+      // Upload-first (v1.1 P2): send PDFs before /start so Planner sees their structural preview on loop 0.
+      const uploadedFileIds: string[] = [];
+      for (const file of files) {
+        const uploaded = await api.uploadPdf(file);
+        uploadedFileIds.push(uploaded.file_id);
+      }
+
       const request: ResearchStartRequest = {
         question: trimmed,
         depth,
         year_from: parsedFrom,
         year_to: parsedTo,
         urls: urls.map((u) => u.trim()).filter(Boolean),
+        uploaded_file_ids: uploadedFileIds,
+        research_goal: researchGoal,
+        auto_approve_plan: autoApprovePlan,
+        output_language: outputLanguage,
       };
 
       const response = await api.startResearch(request);
-
-      for (const file of files) {
-        await api.uploadPdf(response.session_id, file);
-      }
-
       navigate(`/research/${response.session_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đã xảy ra lỗi khi khởi tạo phiên.");
@@ -129,10 +170,18 @@ export default function ResearchInput() {
         <form onSubmit={handleSubmit} className="research-form">
           {/* Query Input */}
           <div className="form-group">
-            <label htmlFor="research-question">Đề tài / Câu hỏi nghiên cứu *</label>
+            <div className="query-label-row">
+              <label htmlFor="research-question">Đề tài / Câu hỏi nghiên cứu *</label>
+              <span
+                className={`char-counter ${question.length >= MAX_QUESTION_CHARS ? "limit-reached" : ""}`}
+              >
+                {question.length} / {MAX_QUESTION_CHARS}
+              </span>
+            </div>
             <textarea
               id="research-question"
               value={question}
+              maxLength={MAX_QUESTION_CHARS}
               onChange={(e) => {
                 setQuestion(e.target.value);
                 if (questionInvalid && e.target.value.trim().length >= 5) {
@@ -143,6 +192,29 @@ export default function ResearchInput() {
               rows={3}
               className={`query-textarea ${questionInvalid ? "input-invalid" : ""}`}
             />
+            <span className="field-hint">
+              Mẹo: Giữ đề tài ngắn gọn (&lt;= 2,000 ký tự). Nếu có bài báo hoặc tài liệu dài, hãy tải tệp PDF (&lt;= 25 MB) ở bên dưới.
+            </span>
+          </div>
+
+          {/* Research Goal Selector */}
+          <div className="form-group">
+            <label>
+              <Compass size={16} /> Mục tiêu khảo sát
+            </label>
+            <div className="goal-selector">
+              {GOAL_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`depth-card goal-card ${researchGoal === opt.value ? "active" : ""}`}
+                  onClick={() => setResearchGoal(opt.value)}
+                >
+                  <span className="depth-label">{opt.label}</span>
+                  <span className="depth-desc">{opt.description}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Depth Selector */}
@@ -159,6 +231,33 @@ export default function ResearchInput() {
                   <span className="depth-label">{opt.label}</span>
                   <span className="depth-desc">{opt.description}</span>
                   <span className="depth-loops">{opt.loops}</span>
+                </button>
+              ))}
+            </div>
+            <label className="auto-approve-toggle">
+              <input
+                type="checkbox"
+                checked={autoApprovePlan}
+                onChange={(e) => setAutoApprovePlan(e.target.checked)}
+              />
+              <span>Tự động duyệt kế hoạch (bỏ qua bước dừng HITL 1)</span>
+            </label>
+          </div>
+
+          {/* Output Language Selector (v1.1 P4 — Option A) */}
+          <div className="form-group">
+            <label>
+              <Languages size={16} /> Ngôn ngữ báo cáo
+            </label>
+            <div className="lang-selector">
+              {LANGUAGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`lang-pill-btn ${outputLanguage === opt.value ? "active" : ""}`}
+                  onClick={() => setOutputLanguage(opt.value)}
+                >
+                  {opt.label}
                 </button>
               ))}
             </div>

@@ -68,7 +68,7 @@ app = FastAPI(
         "(10 nodes: 7 cognitive nodes + 3 independent HITL interrupt checkpoints) enforcing "
         "'No Citation, No Claim', SessionBudget hard limits, and real-time WebSocket v1 streaming."
     ),
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
     openapi_tags=[
         {"name": "Research", "description": "Start, monitor, resume (HITL 1/2/3), cancel, and upload PDFs for research sessions."},

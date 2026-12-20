@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -74,6 +75,16 @@ def _block_network_in_unit_tests(
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
     monkeypatch.setattr("app.config.settings.enable_live_citation_link_check", False)
+
+    # Clear FastAPI in-memory rate-limit counters between unit tests so cumulative
+    # test requests from 127.0.0.1 never spill over into unrelated tests with 429.
+    main_mod = sys.modules.get("app.main")
+    if main_mod is not None:
+        cur = getattr(getattr(main_mod, "app", None), "middleware_stack", None)
+        while cur is not None:
+            if hasattr(cur, "reset") and callable(cur.reset):
+                cur.reset()
+            cur = getattr(cur, "app", None)
     yield
 
 

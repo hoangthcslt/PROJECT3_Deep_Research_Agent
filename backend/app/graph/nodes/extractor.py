@@ -44,7 +44,7 @@ async def extractor_node(
     logger.info("🔬 Extractor: Extracting key findings from vector knowledge base...")
 
     session_id = state.get("session_id", "default_session")
-    research_question = state.get("research_question", "")
+    research_question = state.get("normalized_topic") or state.get("research_question", "")
     sub_questions = state.get("research_plan", [])
     loop_count = state.get("loop_count", 0)
     gaps = state.get("knowledge_gaps", [])
@@ -53,8 +53,8 @@ async def extractor_node(
     vector_db = qdrant or default_qdrant_service
     extract_fn = extract_findings_fn or default_extract_key_findings
 
-    # On loop 2+, focus extraction on new knowledge gaps to avoid redundant LLM calls
-    if loop_count > 0 and gaps:
+    # On loop 2+ or bounded targeted re-search, focus extraction strictly on new knowledge gaps
+    if (loop_count > 0 or state.get("targeted_re_search_active", False)) and gaps:
         query_texts = [gap.suggested_query for gap in gaps if gap.suggested_query.strip()]
     else:
         query_texts = [sq.question for sq in sub_questions if sq.question.strip()]

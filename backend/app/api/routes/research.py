@@ -8,16 +8,20 @@ Spec compliance:
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import uuid
 from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.config import settings
-from app.guardrails.content_safety import check_content_safety
+from app.guardrails.content_safety import validate_research_query
 from app.models.schemas import (
     GraphDataResponse,
+    ReportTranslateRequest,
+    ReportTranslateResponse,
     ResearchReportResponse,
     ResearchResumeRequest,
     ResearchSessionStatusResponse,
@@ -31,7 +35,11 @@ from app.services.session_runner import (
     SessionValidationError,
     session_runner,
 )
-from app.services.upload_service import PDFValidationError, save_validated_pdf
+from app.services.upload_service import (
+    PDFValidationError,
+    claim_pending_uploads,
+    save_validated_pdf,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -57,16 +65,34 @@ async def start_research(request: ResearchStartRequest) -> ResearchStartResponse
                 detail=f"Invalid priority URL '{cleaned_url}': must use http:// or https://.",
             )
 
-    rejection = check_content_safety(request.question)
+    rejection = validate_research_query(request.question)
     if rejection:
         raise HTTPException(status_code=422, detail=rejection)
+
+    session_id: str | None = None
+    uploaded_files: list[str] = []
+    if request.uploaded_file_ids:
+        session_id = str(uuid.uuid4())
+        try:
+            uploaded_files = await asyncio.to_thread(
+                claim_pending_uploads,
+                request.uploaded_file_ids,
+                session_id,
+            )
+        except PDFValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     record = await session_runner.start_session(
         question=request.question,
         depth=request.depth,
         year_from=request.year_from,
         year_to=request.year_to,
+        uploaded_files=uploaded_files,
         priority_urls=request.urls,
+        session_id=session_id,
+        research_goal=request.research_goal,
+        auto_approve_plan=request.auto_approve_plan,
+        output_language=request.output_language,
     )
     logger.info("Research session started: %s", record.session_id)
 
@@ -79,23 +105,30 @@ async def start_research(request: ResearchStartRequest) -> ResearchStartResponse
 @router.post("/upload-pdf")
 async def upload_pdf(
     file: UploadFile = File(...),
-    session_id: str = Form(...),
+    session_id: str | None = Form(default=None),
 ) -> dict[str, Any]:
     """
     POST /api/v1/research/upload-pdf
     Safely validate MIME/magic bytes (%PDF-), size (<= 25 MB), sanitize filename,
     and store outside the web root (W5-7).
+
+    Supports both:
+    - Upload-first flow (`session_id` omitted): stores in `_pending` and returns `file_id`
+      to pass into `POST /api/v1/research/start` as `uploaded_file_ids`.
+    - Legacy post-start flow (`session_id` provided): verifies session exists and attaches immediately.
     """
-    try:
-        # Ensure session exists (in memory or PostgreSQL) before accepting file
-        await session_runner.aget_status(session_id)
-    except SessionNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    normalized_session_id = session_id.strip() if session_id and session_id.strip() else None
+    if normalized_session_id is not None:
+        try:
+            # Ensure session exists (in memory or PostgreSQL) before accepting file
+            await session_runner.aget_status(normalized_session_id)
+        except SessionNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     try:
         content = await file.read()
         saved = await save_validated_pdf(
-            session_id=session_id,
+            session_id=normalized_session_id,
             filename=file.filename,
             content=content,
             content_type=file.content_type,
@@ -105,8 +138,20 @@ async def upload_pdf(
     finally:
         await file.close()
 
-    session_runner.attach_uploaded_file(session_id, str(saved.stored_path))
-    logger.info("Safe PDF uploaded for session=%s file_id=%s (%d bytes)", session_id, saved.file_id, saved.size_bytes)
+    if normalized_session_id is not None:
+        session_runner.attach_uploaded_file(normalized_session_id, str(saved.stored_path))
+        logger.info(
+            "Safe PDF uploaded for session=%s file_id=%s (%d bytes)",
+            normalized_session_id,
+            saved.file_id,
+            saved.size_bytes,
+        )
+    else:
+        logger.info(
+            "Safe PDF pre-uploaded (pending) file_id=%s (%d bytes)",
+            saved.file_id,
+            saved.size_bytes,
+        )
 
     return {
         "file_id": saved.file_id,
@@ -144,6 +189,12 @@ async def resume_research(
         merged_payload["feedback"] = request.feedback
     if request.sections is not None:
         merged_payload["sections"] = request.sections
+    if request.rewrite_mode != "rewrite_only" or "rewrite_mode" not in merged_payload:
+        merged_payload["rewrite_mode"] = request.rewrite_mode
+    if request.selected_version is not None:
+        merged_payload["selected_version"] = request.selected_version
+    if request.selected_language is not None:
+        merged_payload["selected_language"] = request.selected_language
 
     try:
         status_data = await session_runner.resume_session(
@@ -169,6 +220,32 @@ async def cancel_research(session_id: str) -> ResearchSessionStatusResponse:
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return ResearchSessionStatusResponse(**status_data)
+
+
+@router.post("/{session_id}/translate", response_model=ReportTranslateResponse)
+async def translate_research_report(
+    session_id: str,
+    request: ReportTranslateRequest,
+) -> ReportTranslateResponse:
+    """
+    POST /api/v1/research/{session_id}/translate
+    On-demand Protected-Token translation between Vietnamese and English (cached per version+language).
+    Available while paused at HITL 3 (`WAITING_REPORT_APPROVAL`) or after completion (`COMPLETED`).
+    """
+    try:
+        translated = await session_runner.translate_report(
+            session_id=session_id,
+            target_language=request.target_language,
+            version=request.version,
+        )
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SessionConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return ReportTranslateResponse(**translated)
 
 
 @router.get("/{session_id}/report", response_model=ResearchReportResponse)

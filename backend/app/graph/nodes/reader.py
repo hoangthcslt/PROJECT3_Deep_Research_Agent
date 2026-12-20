@@ -12,6 +12,7 @@ Spec compliance:
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,32 @@ from app.tools.parse_pdf import parse_pdf as default_parse_pdf
 from app.tools.read_url import read_url as default_read_url
 
 logger = logging.getLogger(__name__)
+
+_PDF_YEAR_RE = re.compile(r"\b((?:19|20)\d{2})\b")
+_PDF_DATE_PREFIX_RE = re.compile(r"D:((?:19|20)\d{2})")
+
+
+def _extract_pdf_year(metadata: dict[str, Any] | None) -> int | None:
+    """Best-effort publication/creation year extraction from PyMuPDF metadata."""
+    if not metadata:
+        return None
+    raw_year = metadata.get("year")
+    if isinstance(raw_year, int) and 1950 <= raw_year <= 2100:
+        return raw_year
+    if isinstance(raw_year, str) and raw_year.strip().isdigit():
+        parsed = int(raw_year.strip())
+        if 1950 <= parsed <= 2100:
+            return parsed
+    for key in ("creationDate", "modDate"):
+        raw = metadata.get(key)
+        if not isinstance(raw, str) or not raw:
+            continue
+        m = _PDF_DATE_PREFIX_RE.search(raw) or _PDF_YEAR_RE.search(raw)
+        if m:
+            parsed = int(m.group(1))
+            if 1950 <= parsed <= 2100:
+                return parsed
+    return None
 
 
 async def reader_node(
@@ -70,6 +97,8 @@ async def reader_node(
     extra_sources: list[SourceMetadata] = []
     errors: list[str] = []
     docs_processed = 0
+    is_targeted = bool(state.get("targeted_re_search_active", False))
+    doc_read_cap = 3 if is_targeted else settings.max_documents_to_read
 
     def _usable_snippet(snippet: str | None) -> str:
         if not snippet:
@@ -81,8 +110,8 @@ async def reader_node(
 
     # ── 1. Read approved web / paper sources (with abstract fallback on paywall/403) ──
     for source in sources_to_read:
-        if docs_processed >= settings.max_documents_to_read:
-            logger.info("Soft cap reached for max documents to read; skipping further downloads")
+        if docs_processed >= doc_read_cap:
+            logger.info("Soft cap (%d) reached for documents to read; skipping further downloads", doc_read_cap)
             break
 
         full_text = ""
@@ -139,6 +168,7 @@ async def reader_node(
                 source_type=source.source_type,
                 title=resolved_title,
                 url=source.url,
+                year=source.year,
                 metadata={
                     "source_url": source.url,
                     "source_type": source.source_type,
@@ -155,7 +185,7 @@ async def reader_node(
     # ── 2. Read user-supplied priority URLs (SSRF-protected via read_url) ──
     existing_source_urls = {s.url for s in all_sources if s.url} | already_read_urls
     for idx, raw_url in enumerate(priority_urls, start=1):
-        if docs_processed >= settings.max_documents_to_read:
+        if docs_processed >= doc_read_cap:
             break
 
         cleaned_url = raw_url.strip()
@@ -228,6 +258,7 @@ async def reader_node(
             if pdf_res.full_text:
                 sanitized_text = sanitize_external_data(pdf_res.full_text)
                 title = pdf_res.metadata.get("title") or Path(file_path).name
+                pdf_year = _extract_pdf_year(pdf_res.metadata)
 
                 doc_entry = {
                     "source_id": pdf_source_id,
@@ -242,6 +273,7 @@ async def reader_node(
                     SourceMetadata(
                         source_id=pdf_source_id,
                         title=str(title),
+                        year=pdf_year,
                         source_type="uploaded_pdf",
                         tier=1,
                         credibility_tier=1,
@@ -260,6 +292,8 @@ async def reader_node(
                     source_type="uploaded_pdf",
                     title=str(title),
                     url=None,
+                    year=pdf_year,
+                    max_chunks=settings.pdf_max_chunks,
                     metadata={
                         "source_type": "uploaded_pdf",
                         "title": title,

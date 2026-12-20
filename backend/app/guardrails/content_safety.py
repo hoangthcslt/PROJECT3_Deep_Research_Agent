@@ -13,6 +13,10 @@ import re
 
 logger = logging.getLogger(__name__)
 
+MAX_RESEARCH_QUERY_LENGTH = 2000
+_MEANINGFUL_WORD_RE = re.compile(r"[^\W_]+", flags=re.UNICODE)
+_REPEATED_CHAR_SPAM_RE = re.compile(r"(.)\1{7,}")
+
 # Topics that should be immediately rejected
 UNSAFE_PATTERNS = [
     r"chế tạo\s*(vũ khí|bom|chất nổ|chất độc)",
@@ -57,6 +61,55 @@ def check_content_safety(query: str) -> str | None:
             )
 
     return None
+
+
+def validate_research_query(query: str) -> str | None:
+    """
+    Deterministic Tier 1 input guardrail (0 LLM tokens):
+    1. Rejects empty/too-short (< 5 chars) or over-length (> 2000 chars) queries.
+    2. Rejects spam / gibberish (repeated identical characters, < 2 meaningful words,
+       <= 2 distinct characters, or excessively low alphanumeric ratio).
+    3. Runs `check_content_safety` for harmful/unsafe topics.
+
+    Returns None when valid, or a human-readable rejection reason prefixed with an error code.
+    """
+    cleaned = query.strip()
+    if len(cleaned) < 5:
+        return (
+            "REJECTED_INVALID_QUERY: Đề tài nghiên cứu quá ngắn (tối thiểu 5 ký tự). "
+            "Vui lòng nhập câu hỏi hoặc chủ đề nghiên cứu cụ thể."
+        )
+
+    if len(cleaned) > MAX_RESEARCH_QUERY_LENGTH:
+        return (
+            f"REJECTED_QUERY_TOO_LONG: Đề tài vượt quá giới hạn {MAX_RESEARCH_QUERY_LENGTH} ký tự. "
+            "Nếu bạn có tài liệu dài, vui lòng tóm tắt đề tài ngắn gọn và tải tệp PDF (<= 25 MB) lên hệ thống."
+        )
+
+    non_ws = re.sub(r"\s+", "", cleaned)
+    if _REPEATED_CHAR_SPAM_RE.search(non_ws) or len(set(non_ws.lower())) <= 2:
+        logger.warning("🚫 Input Guardrail: Rejected repetitive spam query")
+        return (
+            "REJECTED_SPAM_QUERY: Đề tài có dấu hiệu lặp ký tự hoặc spam vô nghĩa. "
+            "Vui lòng nhập câu hỏi nghiên cứu rõ ràng."
+        )
+
+    words = [w for w in _MEANINGFUL_WORD_RE.findall(cleaned) if len(w) >= 2]
+    if len(words) < 2:
+        logger.warning("🚫 Input Guardrail: Rejected query with fewer than 2 meaningful words")
+        return (
+            "REJECTED_INVALID_QUERY: Đề tài cần ít nhất 2 từ có nghĩa để xác định phạm vi khảo sát."
+        )
+
+    alnum_count = sum(1 for ch in non_ws if ch.isalnum())
+    if non_ws and (alnum_count / len(non_ws)) < 0.4:
+        logger.warning("🚫 Input Guardrail: Rejected query with low alphanumeric ratio")
+        return (
+            "REJECTED_SPAM_QUERY: Đề tài chứa quá nhiều ký tự đặc biệt không hợp lệ. "
+            "Vui lòng nhập đề tài bằng ngôn ngữ tự nhiên rõ ràng."
+        )
+
+    return check_content_safety(cleaned)
 
 
 def detect_prompt_injection(text: str) -> bool:

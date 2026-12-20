@@ -77,6 +77,8 @@ async def searcher_node(
     logger.info("🔍 Searcher: Starting multi-source retrieval...")
 
     loop_count = state.get("loop_count", 0)
+    is_targeted = bool(state.get("targeted_re_search_active", False))
+    targeted_source_cap = 3
     existing_sources = list(state.get("sources") or state.get("sources_found") or [])
     existing_urls = {s.url for s in existing_sources if s.url}
     existing_dois = {s.doi for s in existing_sources if s.doi}
@@ -85,7 +87,13 @@ async def searcher_node(
     web_searcher = search_web_fn or default_search_web
 
     # Determine queries to execute
-    if loop_count == 0:
+    if is_targeted:
+        queries = [
+            (gap.suggested_query, gap.target_source, f"targeted_gap_{i}")
+            for i, gap in enumerate(list(state.get("knowledge_gaps", []))[:2])
+            if gap.suggested_query.strip()
+        ]
+    elif loop_count == 0:
         queries = [
             (sq.question, sq.target_source, sq.id)
             for sq in state.get("research_plan", [])
@@ -102,8 +110,8 @@ async def searcher_node(
         1 for s in existing_sources if not s.source_id.startswith(("REF_URL_", "REF_PDF_"))
     )
 
-    # Seed user-supplied priority URLs as HITL 2 candidates on the first loop
-    if loop_count == 0:
+    # Seed user-supplied priority URLs as HITL 2 candidates on the first loop (not targeted re-search)
+    if loop_count == 0 and not is_targeted:
         priority_urls = list(state.get("priority_urls") or [])
         url_counter = sum(1 for s in existing_sources if s.source_id.startswith("REF_URL_"))
         for raw_url in priority_urls:
@@ -148,6 +156,8 @@ async def searcher_node(
         nonlocal ref_counter
         added = 0
         for wr in web_results:
+            if is_targeted and len(new_sources) >= targeted_source_cap:
+                break
             if wr.url and wr.url in existing_urls:
                 continue
             ref_counter += 1
@@ -174,6 +184,8 @@ async def searcher_node(
         return added
 
     for query_text, target_source, _qid in queries:
+        if is_targeted and len(new_sources) >= targeted_source_cap:
+            break
         try:
             if target_source == "academic":
                 if scholar_calls >= settings.max_scholar_calls:
@@ -202,6 +214,8 @@ async def searcher_node(
                     need_web_fallback = True
 
                 for r in academic_results:
+                    if is_targeted and len(new_sources) >= targeted_source_cap:
+                        break
                     if (r.url and r.url in existing_urls) or (r.doi and r.doi in existing_dois):
                         continue
 

@@ -12,17 +12,100 @@ import remarkGfm from "remark-gfm";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   FileText,
+  GitCompare,
+  History,
+  Languages,
   Network,
   Plus,
   RefreshCw,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   XCircle,
 } from "lucide-react";
 import { useResearchWebSocket } from "../hooks/useResearchWebSocket";
 import { api } from "../services/api";
-import type { ResearchStep, ResearchSubQuestion } from "../types/research";
+import type {
+  DraftHistoryEntry,
+  ReportLanguage,
+  ResearchGoal,
+  ResearchStep,
+  ResearchSubQuestion,
+  RewriteMode,
+} from "../types/research";
+
+const RESEARCH_GOAL_LABELS: Record<ResearchGoal, string> = {
+  overview: "Nhập môn & Tổng quan",
+  technical: "So sánh Kỹ thuật",
+  critical: "Phản biện & Khoảng trống",
+};
+
+interface DiffLine {
+  kind: "same" | "add" | "del";
+  text: string;
+}
+
+/** Lightweight client-side LCS line diff (no external dependency). */
+function computeLineDiff(beforeText: string, afterText: string): DiffLine[] {
+  const a = beforeText.split("\n");
+  const b = afterText.split("\n");
+  const m = a.length;
+  const n = b.length;
+
+  // Guard for very large documents: simple positional fallback beyond 400 lines
+  if (m * n > 160_000) {
+    const out: DiffLine[] = [];
+    const maxLen = Math.max(m, n);
+    for (let i = 0; i < maxLen; i++) {
+      if (i < m && i < n && a[i] === b[i]) {
+        out.push({ kind: "same", text: a[i] });
+      } else {
+        if (i < m) out.push({ kind: "del", text: a[i] });
+        if (i < n) out.push({ kind: "add", text: b[i] });
+      }
+    }
+    return out;
+  }
+
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+
+  const result: DiffLine[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      result.push({ kind: "same", text: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      result.push({ kind: "del", text: a[i] });
+      i++;
+    } else {
+      result.push({ kind: "add", text: b[j] });
+      j++;
+    }
+  }
+  while (i < m) {
+    result.push({ kind: "del", text: a[i++] });
+  }
+  while (j < n) {
+    result.push({ kind: "add", text: b[j++] });
+  }
+  return result;
+}
+
+function detectClientLang(text: string): ReportLanguage {
+  return /[ăâđêôơưàáạảãèéẹẻẽìíịỉĩòóọỏõùúụủũỳýỵỷỹ]/i.test(text) ? "vi" : "en";
+}
 
 const STEP_LABELS: Record<ResearchStep, string> = {
   idle: "Khởi tạo",
@@ -50,7 +133,6 @@ const REPORT_SECTION_OPTIONS = [
   "2. Bối cảnh & Cơ sở Lý thuyết",
   "3. Phân tích Chuyên sâu & Ma trận So sánh",
   "4. Hạn chế & Thảo luận mở",
-  "5. Danh mục Tài liệu Tham khảo",
 ];
 
 export default function ResearchProgress() {
@@ -77,41 +159,85 @@ export default function ResearchProgress() {
     refreshStatus,
   } = useResearchWebSocket(sessionId ?? null);
 
-  // ── HITL 1 state: editable plan ──
+  // ── HITL 1 state: editable plan & optional 1-shot replan ──
   const [editablePlan, setEditablePlan] = useState<ResearchSubQuestion[]>([]);
+  const [showReplanBox, setShowReplanBox] = useState(false);
+  const [replanFeedback, setReplanFeedback] = useState("");
   // ── HITL 2 state: selected source IDs ──
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
-  // ── HITL 3 state: rewrite feedback & sections ──
+  // ── HITL 3 state: rewrite feedback, sections, mode, version rollback, diff & bilingual ──
   const [showRewriteBox, setShowRewriteBox] = useState(false);
   const [rewriteFeedback, setRewriteFeedback] = useState("");
   const [rewriteSections, setRewriteSections] = useState<string[]>([]);
+  const [rewriteMode, setRewriteMode] = useState<RewriteMode>("rewrite_only");
+  const [viewingVersion, setViewingVersion] = useState<number | null>(null);
+  const [showDiff, setShowDiff] = useState(false);
+  const [activeDraftLang, setActiveDraftLang] = useState<ReportLanguage | null>(null);
+  const [translatedDrafts, setTranslatedDrafts] = useState<
+    Record<string, { markdown: string; warning?: string | null }>
+  >({});
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translationWarning, setTranslationWarning] = useState<string | null>(null);
   // ── Submission feedback ──
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Sync local modal editors whenever a new HITL interrupt arrives
+  // Sync local modal editors whenever a new HITL interrupt or rewrite_count arrives
   useEffect(() => {
     setActionError(null);
     setShowRewriteBox(false);
     setRewriteFeedback("");
     setRewriteSections([]);
+    setRewriteMode("rewrite_only");
+    setViewingVersion(null);
+    setShowDiff(false);
+    setActiveDraftLang(null);
+    setTranslationWarning(null);
 
     if (!pendingInterrupt) return;
 
     if (pendingInterrupt.type === "WAITING_PLAN_APPROVAL" && pendingInterrupt.plan) {
       setEditablePlan(pendingInterrupt.plan.map((sq) => ({ ...sq })));
+      setShowReplanBox(false);
+      setReplanFeedback("");
     } else if (pendingInterrupt.type === "WAITING_SOURCE_CURATION" && pendingInterrupt.sources) {
       setSelectedSourceIds(pendingInterrupt.sources.map((s) => s.source_id));
     }
-  }, [pendingInterrupt]);
+  }, [pendingInterrupt, pendingInterrupt?.rewrite_count]);
 
   const tokenPercent = Math.min(100, Math.round((tokensUsed / Math.max(1, tokenBudget)) * 100));
 
   // ── HITL 1 Handlers ──
-  const handlePlanResume = async (mode: "approve" | "modify" | "cancel") => {
+  const handlePlanResume = async (mode: "approve" | "modify" | "replan" | "cancel") => {
     if (!sessionId) return;
     const activeInterrupt = pendingInterrupt;
     setActionError(null);
+
+    if (mode === "replan") {
+      const trimmedFeedback = replanFeedback.trim();
+      const usedReplans = activeInterrupt?.replan_count ?? 0;
+      const limitReplans = activeInterrupt?.max_replans ?? 1;
+      if (usedReplans >= limitReplans) {
+        setActionError(`Đã dùng hết lượt đề xuất lại kế hoạch (${usedReplans}/${limitReplans}).`);
+        return;
+      }
+      if (!trimmedFeedback) {
+        setActionError("Vui lòng nhập ghi chú ngắn mô tả hướng bạn muốn AI đề xuất lại.");
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        await api.resumeResearch(sessionId, { action: "replan", feedback: trimmedFeedback });
+        setReplanFeedback("");
+        setShowReplanBox(false);
+        clearInterrupt(activeInterrupt);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "Yêu cầu lập lại kế hoạch thất bại.");
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
 
     if (mode === "modify") {
       const cleaned = editablePlan.filter((sq) => sq.question.trim().length > 0);
@@ -175,6 +301,68 @@ export default function ResearchProgress() {
   };
 
   // ── HITL 3 Handlers ──
+  const draftHistory: DraftHistoryEntry[] =
+    pendingInterrupt?.type === "WAITING_REPORT_APPROVAL"
+      ? pendingInterrupt.draft_history || []
+      : [];
+  const latestVersionIndex = draftHistory.length > 0 ? draftHistory.length - 1 : 0;
+  const resolvedVersion =
+    viewingVersion !== null && viewingVersion < draftHistory.length
+      ? viewingVersion
+      : latestVersionIndex;
+  const activeHistoryEntry: DraftHistoryEntry | undefined = draftHistory.find(
+    (entry) => entry.version === resolvedVersion
+  );
+  const baseDraftMarkdown =
+    activeHistoryEntry?.markdown ?? pendingInterrupt?.report_draft ?? "Chưa có nội dung bản nháp.";
+  const nativeDraftLang: ReportLanguage =
+    activeHistoryEntry?.language ||
+    pendingInterrupt?.report_language ||
+    detectClientLang(baseDraftMarkdown);
+  const effectiveDraftLang: ReportLanguage = activeDraftLang || nativeDraftLang;
+  const translationKey = `v${resolvedVersion}_${effectiveDraftLang}`;
+  const displayedDraftMarkdown =
+    effectiveDraftLang !== nativeDraftLang && translatedDrafts[translationKey]
+      ? translatedDrafts[translationKey].markdown
+      : baseDraftMarkdown;
+
+  const remainingTokens =
+    pendingInterrupt?.remaining_tokens ?? Math.max(0, tokenBudget - tokensUsed);
+  const canReSearch = remainingTokens >= 20_000;
+
+  const handleDraftLanguageSwitch = async (targetLang: ReportLanguage) => {
+    if (!sessionId || targetLang === effectiveDraftLang) return;
+    setActionError(null);
+    setTranslationWarning(null);
+
+    if (targetLang === nativeDraftLang) {
+      setActiveDraftLang(null);
+      return;
+    }
+
+    const cacheKey = `v${resolvedVersion}_${targetLang}`;
+    if (translatedDrafts[cacheKey]) {
+      setActiveDraftLang(targetLang);
+      setTranslationWarning(translatedDrafts[cacheKey].warning || null);
+      return;
+    }
+
+    setIsTranslating(true);
+    try {
+      const res = await api.translateReport(sessionId, targetLang, resolvedVersion);
+      setTranslatedDrafts((prev) => ({
+        ...prev,
+        [cacheKey]: { markdown: res.markdown_content, warning: res.warning },
+      }));
+      setActiveDraftLang(targetLang);
+      setTranslationWarning(res.warning || null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Dịch báo cáo thất bại.");
+    } finally {
+      setIsTranslating(false);
+    }
+  };
+
   const handleReportReviewResume = async (mode: "approve" | "rewrite" | "cancel") => {
     if (!sessionId) return;
     const activeInterrupt = pendingInterrupt;
@@ -189,6 +377,12 @@ export default function ResearchProgress() {
         setActionError(`Đã đạt giới hạn viết lại (${maxRewrites}/${maxRewrites}).`);
         return;
       }
+      if (rewriteMode === "re_search" && !canReSearch) {
+        setActionError(
+          "Ngân sách token còn lại (< 20,000) không đủ để tìm thêm nguồn mới. Hãy chọn chỉ viết lại từ nguồn hiện có."
+        );
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -197,6 +391,11 @@ export default function ResearchProgress() {
         action: mode,
         feedback: mode === "rewrite" ? rewriteFeedback.trim() : undefined,
         sections: mode === "rewrite" ? rewriteSections : undefined,
+        rewrite_mode: mode === "rewrite" ? rewriteMode : undefined,
+        selected_version:
+          mode === "approve" && draftHistory.length > 0 ? resolvedVersion : undefined,
+        selected_language:
+          mode === "approve" && activeDraftLang ? activeDraftLang : undefined,
       });
       clearInterrupt(activeInterrupt);
     } catch (err) {
@@ -391,45 +590,91 @@ export default function ResearchProgress() {
                 "Xem xét, thêm/xóa hoặc sửa các câu hỏi phụ (từ 3 đến 5 câu hỏi) trước khi tìm kiếm."}
             </p>
 
+            {/* Scope warning banner (STRICT_IT_DOMAIN=false & out_of_domain) */}
+            {pendingInterrupt.scope_warning && (
+              <div className="scope-warning-banner" role="alert">
+                <AlertTriangle size={16} />
+                <div>
+                  <strong>Cảnh báo phạm vi lĩnh vực:</strong> {pendingInterrupt.scope_warning}
+                </div>
+              </div>
+            )}
+
+            {/* Domain, Research Goal & Normalized Topic metadata */}
+            {(pendingInterrupt.domain ||
+              pendingInterrupt.research_goal ||
+              pendingInterrupt.normalized_topic) && (
+              <div className="plan-meta-section">
+                <div className="plan-meta-badges">
+                  {pendingInterrupt.domain && (
+                    <span className="meta-chip meta-chip-accent">
+                      Lĩnh vực: <strong>{pendingInterrupt.domain}</strong>
+                    </span>
+                  )}
+                  {pendingInterrupt.research_goal && (
+                    <span className="meta-chip">
+                      Mục tiêu:{" "}
+                      <strong>
+                        {RESEARCH_GOAL_LABELS[pendingInterrupt.research_goal] ||
+                          pendingInterrupt.research_goal}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+                {pendingInterrupt.normalized_topic &&
+                  pendingInterrupt.normalized_topic.trim() !== researchQuestion.trim() && (
+                    <div className="plan-normalized-topic">
+                      <span className="meta-muted">Chủ đề chuẩn hóa:</span>{" "}
+                      <strong>{pendingInterrupt.normalized_topic}</strong>
+                    </div>
+                  )}
+              </div>
+            )}
+
             <div className="plan-editor-list">
               {editablePlan.map((sq, idx) => (
-                <div key={sq.id || idx} className="plan-editor-row">
-                  <span className="plan-idx">{idx + 1}.</span>
-                  <input
-                    type="text"
-                    value={sq.question}
-                    onChange={(e) => {
-                      const next = [...editablePlan];
-                      next[idx] = { ...next[idx], question: e.target.value };
-                      setEditablePlan(next);
-                    }}
-                    placeholder="Câu hỏi phụ bằng tiếng Anh học thuật..."
-                  />
-                  <select
-                    value={sq.target_source}
-                    onChange={(e) => {
-                      const next = [...editablePlan];
-                      next[idx] = {
-                        ...next[idx],
-                        target_source: e.target.value as "academic" | "web",
-                      };
-                      setEditablePlan(next);
-                    }}
-                  >
-                    <option value="academic">Academic</option>
-                    <option value="web">Web</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="btn-icon-danger"
-                    disabled={editablePlan.length <= 3}
-                    onClick={() =>
-                      setEditablePlan(editablePlan.filter((_, j) => j !== idx))
-                    }
-                    title="Xóa câu hỏi"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                <div key={sq.id || idx} className="plan-editor-item">
+                  <div className="plan-editor-row">
+                    <span className="plan-idx">{idx + 1}.</span>
+                    <input
+                      type="text"
+                      value={sq.question}
+                      onChange={(e) => {
+                        const next = [...editablePlan];
+                        next[idx] = { ...next[idx], question: e.target.value };
+                        setEditablePlan(next);
+                      }}
+                      placeholder="Câu hỏi phụ bằng tiếng Anh học thuật..."
+                    />
+                    <select
+                      value={sq.target_source}
+                      onChange={(e) => {
+                        const next = [...editablePlan];
+                        next[idx] = {
+                          ...next[idx],
+                          target_source: e.target.value as "academic" | "web",
+                        };
+                        setEditablePlan(next);
+                      }}
+                    >
+                      <option value="academic">Academic</option>
+                      <option value="web">Web</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="btn-icon-danger"
+                      disabled={editablePlan.length <= 3}
+                      onClick={() =>
+                        setEditablePlan(editablePlan.filter((_, j) => j !== idx))
+                      }
+                      title="Xóa câu hỏi"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                  {sq.rationale && sq.rationale.trim() && (
+                    <div className="plan-rationale">💡 Mục đích: {sq.rationale}</div>
+                  )}
                 </div>
               ))}
             </div>
@@ -446,6 +691,7 @@ export default function ResearchProgress() {
                       question: "",
                       target_source: "academic",
                       status: "pending",
+                      rationale: "",
                     },
                   ])
                 }
@@ -453,6 +699,51 @@ export default function ResearchProgress() {
                 <Plus size={14} /> Thêm câu hỏi phụ ({editablePlan.length}/5)
               </button>
             )}
+
+            {/* Beginner-friendly collapsible 1-shot AI Replan box */}
+            {(() => {
+              const usedReplans = pendingInterrupt.replan_count ?? 0;
+              const maxReplans = pendingInterrupt.max_replans ?? 1;
+              const replanExhausted = usedReplans >= maxReplans;
+              return (
+                <div className="replan-panel">
+                  <button
+                    type="button"
+                    className="replan-toggle-btn"
+                    disabled={replanExhausted || isSubmitting}
+                    onClick={() => setShowReplanBox((prev) => !prev)}
+                  >
+                    <Sparkles size={14} />
+                    <span>
+                      Chưa rõ cách sửa? Nhờ AI đề xuất lại theo hướng khác (tối đa {maxReplans} lần)
+                      {replanExhausted ? ` — Đã dùng ${usedReplans}/${maxReplans}` : ""}
+                    </span>
+                    {!replanExhausted &&
+                      (showReplanBox ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}
+                  </button>
+
+                  {showReplanBox && !replanExhausted && (
+                    <div className="replan-body">
+                      <textarea
+                        rows={2}
+                        value={replanFeedback}
+                        onChange={(e) => setReplanFeedback(e.target.value)}
+                        placeholder="Ví dụ: Tập trung nhiều hơn vào ứng dụng thực tế tại doanh nghiệp và giảm bớt phần toán lý thuyết..."
+                        className="query-textarea replan-textarea"
+                      />
+                      <button
+                        type="button"
+                        className="btn-secondary-sm"
+                        disabled={isSubmitting}
+                        onClick={() => handlePlanResume("replan")}
+                      >
+                        <RefreshCw size={14} /> Đề xuất lại kế hoạch ({usedReplans}/{maxReplans})
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {actionError && <div className="error-message">{actionError}</div>}
 
@@ -581,7 +872,7 @@ export default function ResearchProgress() {
       )}
 
       {/* ═══════════════════════════════════════════════
-          MODAL 3 (HITL 3): Report Review & Rewrite (UC-14)
+          MODAL 3 (HITL 3): Report Review & Rewrite (UC-14, v1.1 P4)
           ═══════════════════════════════════════════════ */}
       {pendingInterrupt?.type === "WAITING_REPORT_APPROVAL" && (
         <div className="hitl-modal-overlay" role="dialog" aria-label="Duyệt báo cáo nháp">
@@ -594,15 +885,154 @@ export default function ResearchProgress() {
               </span>
             </div>
 
+            {/* Audit Summary Bar (v1.1 P4 — Mục 6) */}
+            {(() => {
+              const activeAudit = activeHistoryEntry?.citation_audit || pendingInterrupt.citation_audit || {};
+              const activeCov =
+                typeof activeHistoryEntry?.coverage_score === "number"
+                  ? activeHistoryEntry.coverage_score
+                  : (pendingInterrupt.coverage_score ?? coverageScore);
+              const validCount = activeAudit.valid_citations_count ?? activeAudit.total_citations ?? 0;
+              const deadCount = activeAudit.dead_link_source_ids?.length ?? 0;
+              const prunedCount = activeAudit.uncited_claim_sentences_pruned ?? 0;
+              return (
+                <div className="audit-summary-bar" aria-label="Chỉ số kiểm định báo cáo">
+                  <span className="audit-item">
+                    <ShieldCheck size={14} /> Độ phủ: <strong>{Math.round(activeCov * 100)}%</strong>
+                  </span>
+                  <span className="audit-item">
+                    Trích dẫn hợp lệ: <strong>{validCount}</strong>
+                  </span>
+                  <span className="audit-item">
+                    Link hỏng đã lọc: <strong>{deadCount}</strong>
+                  </span>
+                  <span className="audit-item">
+                    Câu thiếu nguồn đã xử lý: <strong>{prunedCount}</strong>
+                  </span>
+                </div>
+              );
+            })()}
+
+            {(pendingInterrupt.rewrite_warning || translationWarning) && (
+              <div className="scope-warning-banner" role="alert">
+                <AlertTriangle size={16} />
+                <div>{pendingInterrupt.rewrite_warning || translationWarning}</div>
+              </div>
+            )}
+
+            {/* Version Switcher, Diff Toggle & Bilingual Switcher */}
+            <div className="hitl3-toolbar">
+              {draftHistory.length > 0 && (
+                <div className="version-tabs">
+                  <History size={14} />
+                  {draftHistory.map((entry) => (
+                    <button
+                      key={entry.version}
+                      type="button"
+                      className={`version-pill ${resolvedVersion === entry.version ? "active" : ""}`}
+                      onClick={() => {
+                        setViewingVersion(entry.version);
+                        setActiveDraftLang(null);
+                        setTranslationWarning(null);
+                        if (entry.version === 0) setShowDiff(false);
+                      }}
+                    >
+                      {entry.version === 0 ? "Bản gốc v0" : `Bản sửa v${entry.version}`}
+                    </button>
+                  ))}
+                  {resolvedVersion > 0 && (
+                    <button
+                      type="button"
+                      className={`version-pill diff-toggle ${showDiff ? "active" : ""}`}
+                      onClick={() => setShowDiff((prev) => !prev)}
+                    >
+                      <GitCompare size={13} /> Xem thay đổi so với bản trước
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="bilingual-switcher">
+                <Languages size={14} />
+                <button
+                  type="button"
+                  className={`lang-mini-btn ${effectiveDraftLang === "vi" ? "active" : ""}`}
+                  disabled={isTranslating || isSubmitting}
+                  onClick={() => handleDraftLanguageSwitch("vi")}
+                >
+                  🇻🇳 Tiếng Việt
+                </button>
+                <button
+                  type="button"
+                  className={`lang-mini-btn ${effectiveDraftLang === "en" ? "active" : ""}`}
+                  disabled={isTranslating || isSubmitting}
+                  onClick={() => handleDraftLanguageSwitch("en")}
+                >
+                  🇬🇧 English
+                </button>
+              </div>
+            </div>
+
+            {isTranslating && (
+              <div className="translating-banner">
+                ⏳ Đang dịch báo cáo & kiểm định trích dẫn...
+              </div>
+            )}
+
             <div className="draft-preview-box markdown-body">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {pendingInterrupt.report_draft || "Chưa có nội dung bản nháp."}
-              </ReactMarkdown>
+              {showDiff && resolvedVersion > 0 ? (
+                <div className="diff-view">
+                  {computeLineDiff(
+                    draftHistory.find((e) => e.version === resolvedVersion - 1)?.markdown || "",
+                    displayedDraftMarkdown
+                  ).map((line, i) => (
+                    <div key={i} className={`diff-line diff-${line.kind}`}>
+                      <span className="diff-marker">
+                        {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
+                      </span>
+                      <span>{line.text || "\u00A0"}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  {displayedDraftMarkdown}
+                </ReactMarkdown>
+              )}
             </div>
 
             {showRewriteBox && (
               <div className="rewrite-box">
-                <label>Chọn phần cần viết lại (tùy chọn — để trống để sửa tổng thể):</label>
+                <div className="rewrite-mode-row">
+                  <label className={`rewrite-mode-option ${rewriteMode === "rewrite_only" ? "active" : ""}`}>
+                    <input
+                      type="radio"
+                      name="rewrite-mode"
+                      checked={rewriteMode === "rewrite_only"}
+                      onChange={() => setRewriteMode("rewrite_only")}
+                    />
+                    <span>✍️ Chỉ viết lại từ nguồn hiện có</span>
+                  </label>
+                  <label
+                    className={`rewrite-mode-option ${rewriteMode === "re_search" ? "active" : ""} ${!canReSearch ? "disabled" : ""}`}
+                    title={
+                      canReSearch
+                        ? "Thực hiện tối đa 1 vòng tìm kiếm mục tiêu (<= 2 truy vấn, <= 3 nguồn mới)"
+                        : `Cần tối thiểu 20,000 token còn lại (hiện còn ${remainingTokens.toLocaleString()} tokens)`
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="rewrite-mode"
+                      disabled={!canReSearch}
+                      checked={rewriteMode === "re_search"}
+                      onChange={() => setRewriteMode("re_search")}
+                    />
+                    <span>🔎 Tìm thêm nguồn mới & bổ sung vào báo cáo</span>
+                  </label>
+                </div>
+
+                <label>Chọn phần cần viết lại (tùy chọn — để trống để sửa tổng thể; Mục 5 tự đồng bộ):</label>
                 <div className="section-checkboxes">
                   {REPORT_SECTION_OPTIONS.map((sec) => (
                     <label key={sec} className="section-chip">
@@ -634,10 +1064,13 @@ export default function ResearchProgress() {
             <div className="hitl-actions">
               <button
                 className="btn-approve"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isTranslating}
                 onClick={() => handleReportReviewResume("approve")}
               >
                 ✅ Phê duyệt & Xuất bản
+                {draftHistory.length > 1 && resolvedVersion !== latestVersionIndex
+                  ? ` (v${resolvedVersion})`
+                  : ""}
               </button>
 
               {!showRewriteBox ? (
@@ -645,6 +1078,7 @@ export default function ResearchProgress() {
                   className="btn-modify"
                   disabled={
                     isSubmitting ||
+                    isTranslating ||
                     (pendingInterrupt.rewrite_count ?? rewriteCount) >=
                       (pendingInterrupt.max_rewrites ?? maxRewrites)
                   }
@@ -655,7 +1089,7 @@ export default function ResearchProgress() {
               ) : (
                 <button
                   className="btn-modify"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isTranslating}
                   onClick={() => handleReportReviewResume("rewrite")}
                 >
                   <RefreshCw size={14} /> Gửi yêu cầu viết lại
@@ -664,7 +1098,7 @@ export default function ResearchProgress() {
 
               <button
                 className="btn-danger-sm"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isTranslating}
                 onClick={() => handleReportReviewResume("cancel")}
               >
                 Hủy phiên

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,8 @@ PDF_MAGIC_HEADER = b"%PDF-"
 
 # Stored outside any web/static directory
 DEFAULT_UPLOAD_ROOT = Path(__file__).resolve().parents[2] / ".data" / "uploads"
+PENDING_UPLOAD_FOLDER = "_pending"
+_FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 
 ALLOWED_PDF_CONTENT_TYPES = {
     "application/pdf",
@@ -100,7 +103,7 @@ def _write_bytes_sync(target_path: Path, content: bytes) -> None:
 
 
 async def save_validated_pdf(
-    session_id: str,
+    session_id: str | None,
     filename: str | None,
     content: bytes,
     content_type: str | None = None,
@@ -108,7 +111,8 @@ async def save_validated_pdf(
     max_size_bytes: int = MAX_PDF_SIZE_BYTES,
 ) -> SavedPDFInfo:
     """
-    Validate PDF bytes and store safely under `<upload_root>/<sanitized_session_id>/<uuid>_<safe_name>`.
+    Validate PDF bytes and store safely under `<upload_root>/<sanitized_session_id>/<uuid>_<safe_name>`,
+    or under `<upload_root>/_pending/<uuid>_<safe_name>` when `session_id` is omitted (upload-first flow).
     Prevents path traversal so the resulting path is guaranteed to stay inside `upload_root`.
     """
     validate_pdf_bytes(
@@ -118,14 +122,17 @@ async def save_validated_pdf(
         max_size_bytes=max_size_bytes,
     )
 
-    safe_session = re.sub(r"[^A-Za-z0-9_-]", "", session_id)
-    if not safe_session:
-        raise PDFValidationError("Invalid session_id for PDF upload.")
+    if session_id is None or not session_id.strip():
+        bucket_dir = PENDING_UPLOAD_FOLDER
+    else:
+        bucket_dir = re.sub(r"[^A-Za-z0-9_-]", "", session_id)
+        if not bucket_dir:
+            raise PDFValidationError("Invalid session_id for PDF upload.")
 
     root = (upload_root or DEFAULT_UPLOAD_ROOT).resolve()
     safe_name = sanitize_pdf_filename(filename)
     file_id = uuid.uuid4().hex[:12]
-    target_path = (root / safe_session / f"{file_id}_{safe_name}").resolve()
+    target_path = (root / bucket_dir / f"{file_id}_{safe_name}").resolve()
 
     # Defense-in-depth path traversal check
     if not target_path.is_relative_to(root):
@@ -140,3 +147,63 @@ async def save_validated_pdf(
         stored_path=target_path,
         size_bytes=len(content),
     )
+
+
+def claim_pending_uploads(
+    file_ids: list[str],
+    session_id: str,
+    upload_root: Path | None = None,
+) -> list[str]:
+    """
+    Validate and move pre-uploaded pending PDFs (`file_ids`) into `<upload_root>/<session_id>/`.
+    Returns resolved paths in input order (deduplicated). Raises `PDFValidationError` if any ID
+    is malformed or not found.
+    """
+    if not file_ids:
+        return []
+
+    safe_session = re.sub(r"[^A-Za-z0-9_-]", "", session_id)
+    if not safe_session:
+        raise PDFValidationError("Invalid session_id for claiming uploaded PDFs.")
+
+    root = (upload_root or DEFAULT_UPLOAD_ROOT).resolve()
+    pending_dir = (root / PENDING_UPLOAD_FOLDER).resolve()
+    dest_dir = (root / safe_session).resolve()
+    if not pending_dir.is_relative_to(root) or not dest_dir.is_relative_to(root):
+        raise PDFValidationError("Resolved upload path escapes upload root.")
+
+    seen: set[str] = set()
+    claimed_sources: list[tuple[Path, Path]] = []
+
+    for raw_id in file_ids:
+        fid = raw_id.strip()
+        if not fid or fid in seen:
+            continue
+        if not _FILE_ID_RE.match(fid):
+            raise PDFValidationError(f"Invalid uploaded file_id '{raw_id}'.")
+        seen.add(fid)
+
+        matches = [
+            p
+            for p in (pending_dir.glob(f"{fid}_*.pdf") if pending_dir.is_dir() else [])
+            if p.is_file() and p.resolve().is_relative_to(pending_dir)
+        ]
+        if not matches:
+            raise PDFValidationError(f"Pre-uploaded PDF '{fid}' not found or already claimed.")
+
+        src_path = matches[0].resolve()
+        dst_path = (dest_dir / src_path.name).resolve()
+        if not dst_path.is_relative_to(root):
+            raise PDFValidationError("Resolved upload path escapes upload root.")
+        claimed_sources.append((src_path, dst_path))
+
+    if not claimed_sources:
+        return []
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    claimed_paths: list[str] = []
+    for src_path, dst_path in claimed_sources:
+        shutil.move(str(src_path), str(dst_path))
+        claimed_paths.append(str(dst_path))
+
+    return claimed_paths

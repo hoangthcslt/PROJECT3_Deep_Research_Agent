@@ -44,11 +44,12 @@ async def reflector_node(
 
     logger.info("🪞 Reflector: Evaluating research coverage and gaps...")
 
-    research_question = state.get("research_question", "")
+    research_question = state.get("normalized_topic") or state.get("research_question", "")
     sub_questions = state.get("research_plan", [])
     findings = list(state.get("findings") or state.get("extracted_findings") or [])
     loop_count = state.get("loop_count", 0)
     max_loops = state.get("max_loops", 3)
+    is_targeted = bool(state.get("targeted_re_search_active", False))
 
     active_budget = resolve_session_budget(state, config, budget)
     service = llm or default_llm_service
@@ -96,13 +97,14 @@ async def reflector_node(
         # Round to 2 decimal places
         coverage_score = round(coverage_score, 2)
 
-        # Filter gaps if already >= 0.75 or loop cap reached
+        # Bounded targeted re-search (v1.1 P4): re-score only — do NOT increment loop_count or emit new gaps.
+        next_loop_count = loop_count if is_targeted else loop_count + 1
         gaps: list[KnowledgeGap] = []
-        if coverage_score < 0.75 and (loop_count + 1) < max_loops:
+        if not is_targeted and coverage_score < 0.75 and next_loop_count < max_loops:
             gaps = result.recommended_gaps[:2]  # Cap at 2 per W4-4
 
         logger.info(
-            f"🪞 Reflector: Loop {loop_count + 1}/{max_loops} -> "
+            f"🪞 Reflector: {'Targeted re-score' if is_targeted else f'Loop {next_loop_count}/{max_loops}'} -> "
             f"Coverage Score = {coverage_score:.2f} (Threshold 0.75), "
             f"{len(gaps)} gaps identified, {len(result.contradictions)} contradictions"
         )
@@ -112,7 +114,7 @@ async def reflector_node(
             "sub_question_scores": sub_scores,
             "knowledge_gaps": gaps,
             "reflection_summary": result.overall_assessment,
-            "loop_count": loop_count + 1,
+            "loop_count": next_loop_count,
             "tokens_used": state.get("tokens_used", 0) + llm_res.total_tokens,
             "input_tokens": state.get("input_tokens", 0) + llm_res.input_tokens,
             "output_tokens": state.get("output_tokens", 0) + llm_res.output_tokens,
@@ -132,6 +134,6 @@ async def reflector_node(
         return {
             "coverage_score": 0.0,
             "knowledge_gaps": [],
-            "loop_count": loop_count + 1,
+            "loop_count": loop_count if is_targeted else loop_count + 1,
             "errors": [err_msg],
         }

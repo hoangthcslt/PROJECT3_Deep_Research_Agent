@@ -13,16 +13,15 @@ Nhóm: UC-01..08 = Core MVP; UC-09..14 = Extended (UC-12, 13, 14 là bổ sung s
 - **Quan hệ UML:** `<<include>>` UC-02, UC-04; được UC-10 mở rộng (`<<extend>>`). | **Yêu cầu:** F01; NFR-05.
 
 **Luồng chính**
-1. Người dùng nhập đề tài, chọn năm xuất bản và độ sâu (`Quick`/`Standard`/`Deep`).
-2. Người dùng đính kèm PDF (tùy chọn) và nhấn Start.
-3. Giao diện kiểm tra sơ bộ rồi gửi `POST /research/start`.
-4. Backend validate (đề tài không trống, MIME là PDF, kích thước <= 25 MB).
-5. Backend tạo bản ghi `research_sessions`; nếu có PDF thì parse, chunk, embed và lưu vào Qdrant.
-6. Backend trả `session_id`; giao diện mở WebSocket (UC-04) và chuyển sang màn hình tiến trình.
+1. Người dùng nhập đề tài (`5..2000` ký tự), chọn mục tiêu khảo sát (`overview`/`technical`/`critical`), độ sâu (`Quick`/`Standard`/`Deep`), ngôn ngữ báo cáo (`auto`/`vi`/`en`), tùy chọn tự duyệt kế hoạch (`auto_approve_plan`), năm xuất bản và URL ưu tiên.
+2. Nếu có tệp PDF nền tảng, giao diện tải lên trước qua `POST /research/upload-pdf` (upload-first, trả `file_id` tạm) rồi gửi `POST /research/start` kèm `uploaded_file_ids` (vẫn tương thích ngược luồng upload kèm `session_id` sau `/start`).
+3. Backend chạy tiền kiểm Tầng 1 (`validate_research_query`: độ dài `<= 2000`, chống spam/lặp ký tự, an toàn nội dung), validate URL/năm và claim tệp PDF (MIME thật `%PDF-`, `<= 25 MB`).
+4. Backend tạo bản ghi `research_sessions`, khởi chạy LangGraph nền (`planner_node` đọc ngay `extract_structural_preview` `<= 3000` ký tự của PDF ngay vòng 0).
+5. Backend trả `session_id`; giao diện mở WebSocket (UC-04) và chuyển sang màn hình tiến trình.
 
 **Ngoại lệ / rẽ nhánh**
-- Đề tài trống: giao diện báo lỗi viền đỏ, không gửi yêu cầu.
-- Tệp không phải PDF hoặc lớn hơn 25 MB: backend trả 422 và từ chối.
+- Đề tài trống, quá 2,000 ký tự, spam lặp ký tự hoặc vi phạm an toàn nội dung: giao diện báo lỗi / backend trả 422 tức thì (0 gọi LLM).
+- Tệp không phải PDF, `file_id` không hợp lệ hoặc lớn hơn 25 MB: backend trả 422 và từ chối.
 - PDF không có text layer (scan): cảnh báo người dùng (rủi ro R-04).
 
 _Sơ đồ:_ `uml/uc01*.puml`, `uml/bce01.puml`
@@ -36,13 +35,13 @@ _Sơ đồ:_ `uml/uc01*.puml`, `uml/bce01.puml`
 - **Quan hệ UML:** Được UC-01 `<<include>>`; `<<include>>` UC-03. | **Yêu cầu:** F02.
 
 **Luồng chính**
-1. Planner nạp cấu hình phiên và tóm tắt PDF (nếu có).
-2. Gọi Gemini phân loại miền (Computer Vision, NLP, Systems, Security...) và trích ràng buộc.
-3. Gọi Gemini phân rã thành câu hỏi phụ: Lý thuyết, SOTA, Dataset/Benchmark, Thách thức và Research Gap.
-4. Lưu checkpoint (state và plan) vào PostgreSQL.
-5. Phát sự kiện `PLAN_CREATED`, chuyển sang UC-03.
+1. Planner nạp cấu hình phiên (`research_goal`, `plan_feedback` nếu replan) và khung cấu trúc PDF (`extract_structural_preview` `<= 3000` ký tự, nếu có); sanitize đầu vào chống phá delimiter.
+2. Trong 1 lần gọi LLM cấu trúc (`PlannerResult`), phân loại miền CNTT, phân loại phạm vi `scope_status` (`in_scope`, `interdisciplinary_it`, `out_of_domain`, `non_research`), chuẩn hóa `normalized_topic` (`<= 200` ký tự), và phân rã 3–5 truy vấn tiếng Anh ngắn gọn kèm `rationale` giải thích bằng đúng ngôn ngữ người dùng.
+3. Lưu checkpoint (state, plan, `research_domain`, `normalized_topic`, `scope_warning`) vào PostgreSQL.
+4. Phát sự kiện `PLAN_CREATED`, chuyển sang UC-03.
 
 **Ngoại lệ / rẽ nhánh**
+- `non_research` hoặc `out_of_domain` (khi `STRICT_IT_DOMAIN=true`): từ chối ngay tại Planner (`status = FAILED`, 0 gọi Searcher). Đề tài liên ngành CNTT (`interdisciplinary_it`) đi qua bình thường; `out_of_domain` khi `STRICT_IT_DOMAIN=false` gắn `scope_warning` hiển thị cảnh báo vàng tại HITL 1.
 - Lỗi hoặc timeout khi gọi LLM: thử lại tối đa 3 lần với exponential backoff.
 - Hết lượt thử: `status = FAILED`, phát sự kiện `ERROR` về giao diện.
 - Đầu ra LLM không đúng JSON schema: coi là lỗi và thử lại.
@@ -58,15 +57,16 @@ _Sơ đồ:_ `uml/uc02*.puml`, `uml/bce02.puml`
 - **Quan hệ UML:** Được UC-02 `<<include>>`. | **Yêu cầu:** F02.
 
 **Luồng chính**
-1. Đồ thị gọi `interrupt(PLAN_APPROVAL)` và đóng băng state.
-2. Giao diện hiển thị danh sách câu hỏi phụ trong modal.
-3. Người dùng thêm, xóa hoặc sửa truy vấn rồi bấm Phê duyệt.
-4. Backend validate (3-5 truy vấn, không rỗng) và gửi `Command(resume = plan)`.
-5. Đồ thị resume từ checkpoint, chuyển sang Searcher (UC-05).
+1. Nếu `auto_approve_plan = true` và không có `scope_warning`: bỏ qua `interrupt()` và chuyển thẳng sang Searcher.
+2. Ngược lại, đồ thị gọi `interrupt(WAITING_PLAN_APPROVAL)` kèm `plan` (có `rationale`), `domain`, `research_goal`, `normalized_topic`, `scope_warning`, `replan_count`.
+3. Giao diện hiển thị kế hoạch cùng mục đích từng câu hỏi phụ; người dùng có thể Phê duyệt nguyên bản, sửa 3–5 câu hỏi (`modify`), nhờ AI đề xuất lại theo ghi chú tự nhiên tối đa 1 lần (`replan`), hoặc Hủy.
+4. Backend validate (`modify`: 3–5 truy vấn không rỗng; `replan`: `feedback` không rỗng và `replan_count < 1`) rồi gửi `Command(resume = ...)`.
+5. Đồ thị resume từ checkpoint sang Searcher (hoặc quay lại Planner 1 lần nếu `replan`).
 
 **Ngoại lệ / rẽ nhánh**
 - Người dùng bấm Hủy: `status = CANCELLED`, đóng phiên.
-- Kế hoạch không hợp lệ (ít hơn 3 hoặc nhiều hơn 5 truy vấn): báo lỗi, yêu cầu sửa lại.
+- Kế hoạch sửa không hợp lệ (< 3 hoặc > 5 truy vấn) hoặc `replan` để trống `feedback`: trả 422.
+- Gọi `replan` lần thứ 2 (`replan_count >= 1`): backend trả 409 Conflict.
 - Người dùng đóng trình duyệt: phiên giữ trạng thái chờ, có thể quay lại nhờ checkpoint.
 
 _Sơ đồ:_ `uml/uc03*.puml`, `uml/bce03.puml`
@@ -106,7 +106,7 @@ _Sơ đồ:_ `uml/uc04*.puml`, `uml/bce04.puml`
 2. Tìm song song Semantic Scholar (giới hạn 1 req/s) và Tavily.
 3. Gộp kết quả, lọc trùng theo DOI/URL, gán hạng uy tín Tier 1-3, áp dụng soft penalty theo sở thích (UC-13).
 4. Trả 10-15 nguồn ứng viên; người dùng tuyển chọn (UC-12, nếu bật).
-5. Reader parse PDF bằng `pymupdf4llm` hoặc lấy nội dung trang web cho từng nguồn đã chọn.
+5. Reader parse PDF bằng `pymupdf4llm` hoặc lấy nội dung trang web, rồi chunk cấu trúc (lọc `References`, bảo toàn bảng Markdown kèm lặp header, tiền tố `[Source: Title (Year) | Section: ...]`, ưu tiên `Abstract`/`Results`/`Tables`/`Method`/`Conclusion`, `max_chunks=6` cho web và `PDF_MAX_CHUNKS=12` cho PDF tải lên), embed và nạp Qdrant.
 6. Chuyển văn bản Markdown cho Extractor (UC-06).
 
 **Ngoại lệ / rẽ nhánh**
@@ -171,8 +171,8 @@ _Sơ đồ:_ `uml/uc07*.puml`, `uml/bce07.puml`
 **Luồng chính**
 1. Giao diện gọi `GET /research/id/report`.
 2. Backend đọc `final_reports` và trả nội dung.
-3. Giao diện render Markdown, biến `[^REF_X]` thành liên kết tương tác.
-4. Người dùng di chuột để xem popover nguồn; bấm Tải .md để tải xuống.
+3. Giao diện render Markdown, biến `[^REF_X]` thành liên kết tương tác; hỗ trợ chuyển đổi song ngữ `🇻🇳 Tiếng Việt` | `🇬🇧 English` trực tiếp qua `POST /research/{id}/translate` (có cache, bảo toàn 100% thẻ `[^REF_X]`).
+4. Người dùng di chuột/click để xem popover nguồn; bấm Tải `.md`/`.pdf`/`.bib` đúng theo ngôn ngữ đang xem (`?lang=vi|en`).
 
 **Ngoại lệ / rẽ nhánh**
 - Chưa có báo cáo: trả 404, hiển thị thông báo chưa sẵn sàng.
@@ -230,9 +230,9 @@ _Sơ đồ:_ `uml/uc10*.puml`, `uml/bce10.puml`
 - **Quan hệ UML:** `<<extend>>` UC-08. | **Yêu cầu:** FE-03.
 
 **Luồng chính**
-1. Giao diện gọi `GET /research/id/export?format=pdf|bib`.
-2. Backend đọc `final_reports`.
-3. Với PDF: chuyển Markdown sang HTML sang PDF. Với BibTeX: dựng entry từ `citations_json`.
+1. Giao diện gọi `GET /research/id/export?format=pdf|bib[&lang=vi|en]`.
+2. Backend đọc `final_reports` (hoặc bản dịch đã cache nếu có `lang`).
+3. Với PDF: chuyển Markdown sang HTML sang PDF bằng PyMuPDF Story kèm font TrueType UTF-8 (`DejaVu Sans` / `Noto Sans`, hỗ trợ đầy đủ dấu tiếng Việt trong Docker). Với BibTeX: dựng entry từ `citations_json`.
 4. Backend trả tệp đính kèm; người dùng tải xuống.
 
 **Ngoại lệ / rẽ nhánh**
@@ -293,16 +293,17 @@ _Sơ đồ:_ `uml/uc13*.puml`, `uml/bce13.puml`
 - **Quan hệ UML:** `<<extend>>` UC-07 (điểm mở rộng: sau Citation Guardrail); sau khi duyệt chuyển sang UC-08. | **Yêu cầu:** FE-05; F06.
 
 **Luồng chính**
-1. Đồ thị gọi `interrupt(REPORT_REVIEW)`; giao diện hiển thị báo cáo nháp cùng danh sách trích dẫn.
-2. Người dùng đọc báo cáo và chọn một trong ba hành động: Phê duyệt, Yêu cầu viết lại hoặc Hủy.
-3. Phê duyệt: backend gửi `Command(resume = approve)`; hệ thống lưu `final_reports`, đặt `COMPLETED` và phát `RESEARCH_COMPLETED`; người dùng chuyển sang UC-08.
-4. Yêu cầu viết lại: người dùng nhập phản hồi (chung hoặc theo từng phần); backend tăng `rewrite_count`, Synthesizer viết lại các phần được chọn từ ngữ cảnh Qdrant hiện có, Citation Guardrail kiểm tra lại.
-5. Đồ thị quay lại điểm ngắt `REPORT_REVIEW` với bản mới (lặp lại bước 1).
+1. Đồ thị gọi `interrupt(WAITING_REPORT_APPROVAL)` kèm **Audit Summary Bar** (`coverage_score`, `citation_audit`), lịch sử phiên bản `draft_history` (`v0`, `v1`, `v2`), `remaining_tokens` và `rewrite_warning` (nếu có).
+2. Người dùng có thể xem bản nháp, chuyển phiên bản cũ/mới, bật so sánh thay đổi (diff), chuyển đổi song ngữ `VIE/ENG` tức thì qua `POST /research/{id}/translate` (có cache, bảo toàn 100% `[^REF_X]`, 0 gọi LLM trong node HITL 3), hoặc chọn hành động: Phê duyệt, Yêu cầu viết lại, Hủy.
+3. Phê duyệt: gửi `Command(resume = approve)` kèm tùy chọn `selected_version` (rollback) và `selected_language` (bản dịch đã cache); hệ thống chốt `final_reports`, đặt `COMPLETED` và chuyển sang UC-08.
+4. Yêu cầu viết lại (`rewrite_only`, mặc định): người dùng nhập phản hồi (bọc delimiter chống sycophancy) và có thể chọn cụ thể mục `1..4`; Synthesizer thực hiện **Surgical Section Rewrite** (khóa nguyên văn mục không chọn), kiểm định trích dẫn và tái dựng Mục 5 bằng Python (**0 orphan citations**).
+5. Yêu cầu viết lại kèm tìm thêm nguồn (`rewrite_mode = "re_search"`, yêu cầu dư >= 20,000 token): chạy đúng **1 mini-loop khóa biên** (`<= 2` truy vấn, `<= 3` nguồn mới, tự pass HITL 2, đọc `<= 3` tài liệu mới, Reflector chỉ chấm lại độ phủ không tăng `loop_count`) rồi quay lại Synthesizer.
+6. Đồ thị quay lại điểm ngắt `REPORT_REVIEW` với phiên bản mới trong `draft_history`.
 
 **Ngoại lệ / rẽ nhánh**
-- Đã đạt giới hạn viết lại (mặc định 2 lần) hoặc chạm trần token: từ chối viết lại thêm, chỉ còn Phê duyệt hoặc Hủy.
-- Phản hồi để trống: báo lỗi, yêu cầu nhập nội dung.
-- Phản hồi đòi thêm nguồn mới: hệ thống chỉ viết lại từ ngữ cảnh đã có và gợi ý tạo phiên mới (viết lại không kích hoạt tìm kiếm).
+- Đã đạt giới hạn viết lại (mặc định 2 lần), hoặc gọi `re_search` khi dư < 20,000 token, hoặc `/translate` khi dư < 8,000 token: backend trả 409 Conflict.
+- Chạm trần ngân sách hoặc lỗi LLM giữa lúc đang viết lại: **Graceful Budget Fallback** giữ nguyên bản nháp hợp lệ trước đó và quay về `WAITING_REPORT_APPROVAL` kèm `rewrite_warning` (không làm mất bản nháp).
+- Phản hồi để trống: trả 422, yêu cầu nhập nội dung.
 - Người dùng đóng trình duyệt: phiên giữ trạng thái chờ nhờ checkpoint.
 
 _Sơ đồ:_ `uml/uc14*.puml`, `uml/bce14.puml`

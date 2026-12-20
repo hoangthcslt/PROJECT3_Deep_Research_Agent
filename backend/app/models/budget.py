@@ -89,6 +89,11 @@ class SessionBudget(BaseModel):
         """Elapsed wall-clock time in seconds since session budget started."""
         return time.monotonic() - self.start_time
 
+    @property
+    def remaining_tokens(self) -> int:
+        """Remaining token headroom before hitting hard `session_token_budget`."""
+        return max(0, self.session_token_budget - self.tokens_used)
+
     def check_hard_limits(self, estimated_tokens: int = 0) -> None:
         """
         Validate all hard constraints before invoking external services / LLMs.

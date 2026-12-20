@@ -78,11 +78,13 @@ class Settings(BaseSettings):
     max_tavily_calls: int = 4
     max_scholar_calls: int = 6
     max_documents_to_read: int = 8
+    pdf_max_chunks: int = 12
 
     # ── HITL & Guardrail Toggles (spec 00) ──
     enable_hitl_source_curation: bool = True
     enable_hitl_report_review: bool = True
     enable_live_citation_link_check: bool = True
+    strict_it_domain: bool = True
 
     # ── App & Security Settings ──
     app_env: str = "development"

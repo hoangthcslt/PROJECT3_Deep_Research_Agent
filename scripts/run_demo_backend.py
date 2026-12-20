@@ -36,6 +36,7 @@ import app.graph.nodes.reader as reader_mod
 import app.graph.nodes.reflector as reflector_mod
 import app.graph.nodes.searcher as searcher_mod
 import app.graph.nodes.synthesizer as synthesizer_mod
+import app.services.report_sections as report_sections_mod
 from app.config import settings
 from app.graph.workflow import build_research_graph
 from app.main import app
@@ -138,19 +139,90 @@ class DemoFakeLLM:
 
     async def generate_text(self, prompt: str, **kwargs: Any) -> LLMResult[str]:
         await self._sleep(0.5)
+        if "<<<REPORT_BODY_START>>>" in prompt:
+            body_match = re.search(
+                r"<<<REPORT_BODY_START>>>\s*(.*?)\s*<<<REPORT_BODY_END>>>",
+                prompt,
+                flags=re.DOTALL,
+            )
+            src_body = body_match.group(1).strip() if body_match else ""
+            if "academic English" in prompt:
+                return LLMResult(
+                    data=(
+                        "# Multi-Agent Architecture Survey: LangGraph, CrewAI, and AutoGen\n\n"
+                        "## 1. Executive Summary\n"
+                        "Modern AI agent orchestration frameworks diverge across execution-control models. "
+                        "LangGraph employs a cyclic state graph with durable checkpoints enabling deterministic HITL pause/resume [^REF_1]. "
+                        "AutoGen focuses on flexible multi-agent conversations [^REF_2], while CrewAI optimizes role-based crew workflows [^REF_3].\n\n"
+                        "## 2. Background & Core Mechanisms\n"
+                        "LLM agent orchestration requires long-context state persistence, reflective convergence control, and citation hallucination prevention [^REF_1]. "
+                        "Separating Human-in-the-loop checkpoints into independent nodes avoids re-executing costly LLM calls upon PostgreSQL resume [^REF_3].\n\n"
+                        "## 3. In-Depth Analysis & Comparison Matrix\n"
+                        "| Framework | Orchestration | HITL & Checkpoint | Flow Control | Source |\n"
+                        "|---|---|---|---|---|\n"
+                        "| **LangGraph** | Cyclic State Graph | Native `interrupt()` + PostgresSaver | Very high (deterministic) | [^REF_1] |\n"
+                        "| **AutoGen** | Conversational Multi-Agent | HumanProxyAgent | Medium-High | [^REF_2] |\n"
+                        "| **CrewAI** | Role-Based Crew & Flows | Task callback / Flow | Medium | [^REF_3] |\n\n"
+                        "## 4. Limitations & Open Discussion\n"
+                        "Token cost and latency can escalate without a hard `SessionBudget` and reflection loop circuit breaker [^REF_2]. "
+                        "External web content also requires prompt-injection delimiters and verbatim evidence grounding [^REF_3]."
+                    ),
+                    input_tokens=600,
+                    output_tokens=320,
+                    total_tokens=920,
+                    model="demo-fake-gemini",
+                )
+            return LLMResult(
+                data=src_body,
+                input_tokens=600,
+                output_tokens=320,
+                total_tokens=920,
+                model="demo-fake-gemini",
+            )
+
         revision_banner = ""
         if "[HITL 3 REWRITE INSTRUCTIONS]" in prompt:
             prior_nums = [int(n) for n in re.findall(r"Bản hiệu chỉnh #(\d+)", prompt)]
             rev_num = max(prior_nums, default=0) + 1
+            fb_delim = re.search(
+                r"<<<REVIEWER_FEEDBACK_START>>>\s*(.*?)\s*<<<REVIEWER_FEEDBACK_END>>>",
+                prompt,
+                flags=re.DOTALL,
+            )
             fb_match = re.search(r"Reviewer Feedback:\s*(.+)", prompt)
             sec_match = re.search(r"requested revisions for\s*(.+)\.", prompt)
-            feedback_text = fb_match.group(1).strip() if fb_match else "Đã điều chỉnh theo yêu cầu."
+            feedback_text = (
+                fb_delim.group(1).strip()
+                if fb_delim
+                else (fb_match.group(1).strip() if fb_match else "Đã điều chỉnh theo yêu cầu.")
+            )
             sections_text = sec_match.group(1).strip() if sec_match else "toàn bộ báo cáo"
             ref_tag = "[^REF_1]" if rev_num % 2 == 1 else "[^REF_2]"
             revision_banner = (
                 f"> **Bản hiệu chỉnh #{rev_num}** ({sections_text}): "
                 f"Đã cập nhật phân tích theo phản hồi \"{feedback_text}\" dựa trên bằng chứng đối soát {ref_tag}.\n\n"
             )
+            if "[HITL 3 SURGICAL SECTION REWRITE]" in prompt:
+                target_match = re.search(
+                    r"<<<TARGET_SECTIONS_START>>>\s*(.*?)\s*<<<TARGET_SECTIONS_END>>>",
+                    prompt,
+                    flags=re.DOTALL,
+                )
+                if target_match:
+                    target_md = target_match.group(1).strip()
+                    t_lines = target_md.splitlines()
+                    surgical_out = (
+                        t_lines[0] + "\n\n" + revision_banner + "\n".join(t_lines[1:]).lstrip()
+                        if t_lines and t_lines[0].startswith("## ")
+                        else revision_banner + target_md
+                    )
+                    return LLMResult(
+                        data=surgical_out,
+                        input_tokens=800,
+                        output_tokens=320,
+                        total_tokens=1120,
+                        model="demo-fake-gemini",
+                    )
 
         report_md = (
             "# Khảo sát Kiến trúc Hệ thống Multi-Agent: LangGraph, CrewAI và AutoGen\n\n"
@@ -186,6 +258,7 @@ def install_demo_doubles(delay_scale: float = 1.0) -> None:
     planner_mod.default_llm_service = fake_llm  # type: ignore[assignment]
     reflector_mod.default_llm_service = fake_llm  # type: ignore[assignment]
     synthesizer_mod.default_llm_service = fake_llm  # type: ignore[assignment]
+    report_sections_mod.default_llm_service = fake_llm  # type: ignore[assignment]
 
     async def fake_papers(query: str, **kwargs: Any) -> list[PaperSearchResult]:
         if scale > 0:
@@ -355,6 +428,7 @@ def install_golden_replay_doubles(
     planner_mod.default_llm_service = replay_llm  # type: ignore[assignment]
     reflector_mod.default_llm_service = replay_llm  # type: ignore[assignment]
     synthesizer_mod.default_llm_service = replay_llm  # type: ignore[assignment]
+    report_sections_mod.default_llm_service = replay_llm  # type: ignore[assignment]
 
     mock_qdrant = MagicMock()
     mock_qdrant.initialize = AsyncMock(return_value=None)

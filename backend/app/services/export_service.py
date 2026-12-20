@@ -12,9 +12,30 @@ from __future__ import annotations
 import html
 import io
 import re
+from pathlib import Path
 from typing import Any
 
 import pymupdf
+
+# Candidate directories containing full-UTF-8 TrueType fonts (Linux/Docker DejaVu & Noto, Windows Arial/Segoe)
+_FONT_CANDIDATES: tuple[tuple[str, str, str], ...] = (
+    # (family_name, regular_path, bold_path)
+    ("DejaVu Sans", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    ("Noto Sans", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"),
+    ("DejaVu Sans", "C:/Windows/Fonts/DejaVuSans.ttf", "C:/Windows/Fonts/DejaVuSans-Bold.ttf"),
+    ("Segoe UI", "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf"),
+    ("Arial", "C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
+)
+
+
+def _resolve_unicode_font() -> tuple[str, Path, Path | None] | None:
+    """Locate an installed TrueType font with full Vietnamese UTF-8 glyph coverage."""
+    for family, reg_str, bold_str in _FONT_CANDIDATES:
+        reg_path = Path(reg_str)
+        if reg_path.is_file():
+            bold_path = Path(bold_str)
+            return family, reg_path, (bold_path if bold_path.is_file() else None)
+    return None
 
 _BIBTEX_ESCAPES = {
     "\\": r"\textbackslash{}",
@@ -101,12 +122,13 @@ def _inline_md_to_html(text: str) -> str:
     return escaped
 
 
-def markdown_to_html(markdown_text: str) -> str:
+def markdown_to_html(markdown_text: str, *, font_css: str = "") -> str:
     """Convert a 5-section research Markdown report into clean styled HTML for PDF rendering."""
     lines = markdown_text.splitlines()
     html_parts: list[str] = [
-        "<html><head><style>",
-        "body { font-family: sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1a1a1a; }",
+        "<html><head><meta charset='utf-8'><style>",
+        font_css,
+        'body { font-family: "DejaVu Sans", "Noto Sans", "Segoe UI", "Arial", sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1a1a1a; }',
         "h1 { font-size: 17pt; color: #0f172a; margin-bottom: 10pt; border-bottom: 1pt solid #cbd5e1; padding-bottom: 4pt; }",
         "h2 { font-size: 13.5pt; color: #1e293b; margin-top: 14pt; margin-bottom: 6pt; }",
         "h3 { font-size: 11.5pt; color: #334155; margin-top: 10pt; margin-bottom: 4pt; }",
@@ -116,7 +138,7 @@ def markdown_to_html(markdown_text: str) -> str:
         "table { width: 100%; border-collapse: collapse; margin: 10pt 0; font-size: 9.5pt; }",
         "th, td { border: 0.5pt solid #94a3b8; padding: 4pt 6pt; text-align: left; }",
         "th { background-color: #f1f5f9; font-weight: bold; }",
-        "code { font-family: monospace; background-color: #f1f5f9; padding: 1pt 3pt; }",
+        'code { font-family: "DejaVu Sans Mono", monospace; background-color: #f1f5f9; padding: 1pt 3pt; }',
         "</style></head><body>",
     ]
 
@@ -190,9 +212,26 @@ def markdown_to_html(markdown_text: str) -> str:
 
 
 def render_markdown_to_pdf_bytes(markdown_text: str) -> bytes:
-    """Render Markdown text into an A4 PDF byte payload using PyMuPDF Story."""
-    html_content = markdown_to_html(markdown_text)
-    story = pymupdf.Story(html_content)
+    """Render Markdown text into an A4 PDF byte payload with full Vietnamese UTF-8 font support."""
+    resolved_font = _resolve_unicode_font()
+    archive: Any = None
+    font_css = ""
+
+    if resolved_font is not None:
+        family, reg_path, bold_path = resolved_font
+        archive = pymupdf.Archive(str(reg_path.parent))
+        rules = [
+            f'@font-face {{ font-family: "{family}"; src: url("{reg_path.name}"); font-weight: normal; }}'
+        ]
+        if bold_path is not None:
+            rules.append(
+                f'@font-face {{ font-family: "{family}"; src: url("{bold_path.name}"); font-weight: bold; }}'
+            )
+        rules.append(f'body {{ font-family: "{family}", "DejaVu Sans", "Noto Sans", sans-serif; }}')
+        font_css = "\n".join(rules)
+
+    html_content = markdown_to_html(markdown_text, font_css=font_css)
+    story = pymupdf.Story(html_content, archive=archive) if archive is not None else pymupdf.Story(html_content)
     out_buffer = io.BytesIO()
     writer = pymupdf.DocumentWriter(out_buffer)
     mediabox = pymupdf.paper_rect("a4")

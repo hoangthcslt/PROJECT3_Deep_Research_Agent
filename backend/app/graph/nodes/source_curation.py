@@ -32,6 +32,19 @@ async def source_curation_node(state: DeepResearchState) -> dict[str, Any]:
     all_sources = list(state.get("sources") or state.get("sources_found") or [])
     all_source_ids = [s.source_id for s in all_sources]
 
+    # Bounded Targeted Re-Search auto-passes HITL 2 so user is not interrupted mid-rewrite
+    if state.get("targeted_re_search_active", False):
+        existing_approved = list(state.get("approved_source_ids") or [])
+        merged_approved = list(dict.fromkeys([*existing_approved, *all_source_ids]))
+        logger.info(
+            "⚡ HITL 2: Auto-passing during bounded targeted re-search (%d total approved sources)",
+            len(merged_approved),
+        )
+        return {
+            "approved_source_ids": merged_approved,
+            "status": "READING",
+        }
+
     # If HITL 2 is disabled via configuration, auto-approve all sources
     if not settings.enable_hitl_source_curation:
         logger.info("⚡ HITL 2 is disabled; auto-approving all discovered sources")

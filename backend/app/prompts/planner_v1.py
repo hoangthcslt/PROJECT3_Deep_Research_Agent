@@ -7,6 +7,8 @@ Spec compliance:
 - docs/spec/01_use_cases.md (UC-02)
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -21,6 +23,22 @@ class PlannedSubQuestion(BaseModel):
 class PlannerResult(BaseModel):
     """Structured output schema for Planner."""
     domain: str = Field(description="Classified IT domain, e.g. 'Machine Learning', 'Computer Networks', 'Cybersecurity'")
+    scope_status: Literal["in_scope", "interdisciplinary_it", "out_of_domain", "non_research"] = Field(
+        default="in_scope",
+        description=(
+            "Domain scope classification: 'in_scope' (core CS/IT), "
+            "'interdisciplinary_it' (IT/AI/computing applied to another field or AI law/policy), "
+            "'out_of_domain' (non-IT academic topic), or 'non_research' (casual chat/entertainment/trivia)"
+        ),
+    )
+    scope_reason: str = Field(
+        default="",
+        description="One concise sentence in the user's language explaining the scope classification",
+    )
+    normalized_topic: str = Field(
+        default="",
+        description="Concise normalized research title (<= 200 chars) distilling long user queries",
+    )
     constraints: list[str] = Field(default_factory=list, description="Identified constraints such as year range, metrics, platform")
     sub_questions: list[PlannedSubQuestion] = Field(
         min_length=3,

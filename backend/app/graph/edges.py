@@ -22,11 +22,14 @@ def route_after_plan_approval(state: DeepResearchState) -> str:
     """
     Route execution after HITL 1 (Plan Approval).
     - If user cancelled or planning failed -> END
+    - If user requested replan (status == "PLANNING") -> planner
     - Otherwise -> searcher
     """
     status = state.get("status")
     if status in ("CANCELLED", "FAILED"):
         return END
+    if status == "PLANNING":
+        return "planner"
     return "searcher"
 
 
@@ -58,6 +61,12 @@ def should_continue(state: DeepResearchState) -> str:
     status = state.get("status")
     if status in ("CANCELLED", "FAILED"):
         return END
+
+    # Bounded Targeted Re-Search safeguard (v1.1 P4 — Mục 7):
+    # ALWAYS return to synthesizer after 1 mini-loop — never allow a 2nd search loop.
+    if state.get("targeted_re_search_active", False):
+        logger.info("🔁 Edge: Bounded targeted re-search finished 1 mini-loop -> proceeding to synthesizer")
+        return "synthesizer"
 
     coverage = state.get("coverage_score", 0.0)
     loop_count = state.get("loop_count", 0)
@@ -93,6 +102,13 @@ def route_after_report_review(state: DeepResearchState) -> str:
 
     if state.get("report_approved", False):
         return END
+
+    if status == "SEARCHING" and state.get("targeted_re_search_active", False):
+        logger.info(
+            "🔎 Edge: Routing from HITL 3 to searcher for bounded targeted re-search (rewrite #%s)",
+            state.get("rewrite_count", 1),
+        )
+        return "searcher"
 
     if status == "SYNTHESIZING":
         logger.info(f"✍️ Edge: Routing back to synthesizer for rewrite #{state.get('rewrite_count', 1)}")

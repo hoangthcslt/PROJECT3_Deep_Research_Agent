@@ -27,6 +27,7 @@ from qdrant_client.models import (
 )
 
 from app.config import settings
+from app.services.chunking import chunk_document_structured
 from app.services.embedding_service import embedding_service
 
 logger = logging.getLogger(__name__)
@@ -92,25 +93,37 @@ class QdrantService:
         metadata: dict[str, Any] | None = None,
         chunk_size: int = 2400,
         chunk_overlap: int = 200,
-        max_chunks: int = 6,
+        max_chunks: int | None = None,
+        year: int | None = None,
     ) -> int:
         """
-        Chunk document text, compute 768-dim embeddings, and upsert points into Qdrant.
-        Stores payload according to spec 02:
-            session_id, source_id, source_type, chunk_id, text, title, url
+        Chunk document text with structure/table awareness, compute 768-dim embeddings,
+        and upsert points into Qdrant.
+        Stores payload according to spec 02 plus v1.1 structural fields:
+            session_id, source_id, source_type, chunk_id, text, title, url,
+            section_path, section_priority, has_table, original_index
         Returns count of ingested chunks.
         """
-        chunks = self._chunk_text(content, chunk_size, chunk_overlap)[:max_chunks]
-        if not chunks:
+        effective_max_chunks = max_chunks if max_chunks is not None else 6
+        structured_chunks = chunk_document_structured(
+            content,
+            title=title,
+            year=year,
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+            max_chunks=effective_max_chunks,
+        )
+        if not structured_chunks:
             logger.warning("No chunks generated for source: %s", source_id)
             return 0
 
-        embeddings = await embedding_service.embed_texts(chunks, task_type="RETRIEVAL_DOCUMENT")
+        chunk_texts = [sc.text for sc in structured_chunks]
+        embeddings = await embedding_service.embed_texts(chunk_texts, task_type="RETRIEVAL_DOCUMENT")
 
         points: list[PointStruct] = []
         extra_meta = metadata or {}
 
-        for i, (chunk, embedding) in enumerate(zip(chunks, embeddings, strict=True)):
+        for i, (sc, embedding) in enumerate(zip(structured_chunks, embeddings, strict=True)):
             point_id = str(uuid.uuid4())
             chunk_id = f"{source_id}_chunk_{i}"
             payload: dict[str, Any] = {
@@ -119,8 +132,12 @@ class QdrantService:
                 "source_type": source_type,
                 "chunk_id": chunk_id,
                 "chunk_index": i,
-                "text": chunk,
-                "content": chunk,  # alias for backwards compatibility
+                "original_index": sc.original_index,
+                "section_path": sc.section_path,
+                "section_priority": sc.priority,
+                "has_table": sc.has_table,
+                "text": sc.text,
+                "content": sc.text,  # alias for backwards compatibility
                 "title": title,
                 "url": url or "",
                 **extra_meta,
@@ -188,7 +205,7 @@ class QdrantService:
     def _chunk_text(
         self, text: str, chunk_size: int, overlap: int
     ) -> list[str]:
-        """Simple character-based chunking with overlap."""
+        """Deprecated character-based chunking fallback kept for backwards compatibility."""
         if not text:
             return []
 

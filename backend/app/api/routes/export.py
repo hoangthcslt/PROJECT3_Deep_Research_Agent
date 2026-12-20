@@ -21,13 +21,14 @@ router = APIRouter()
 async def export_report(
     session_id: str,
     format: str = Query(default="md", pattern="^(md|pdf|bib)$"),
+    lang: str | None = Query(default=None, pattern="^(vi|en)$"),
 ) -> Response:
     """
-    GET /api/v1/research/{session_id}/export?format=md|pdf|bib
+    GET /api/v1/research/{session_id}/export?format=md|pdf|bib[&lang=vi|en]
     Export the research report or BibTeX references.
     """
     try:
-        report_data = await session_runner.aget_report_data(session_id)
+        report_data = await session_runner.aget_report_data(session_id, lang=lang)
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

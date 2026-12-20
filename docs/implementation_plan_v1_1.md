@@ -1,7 +1,7 @@
 # Kế hoạch Triển khai Đợt Nâng cấp `v1.1` — Mowsis Deep Research Agent
 
 > **Phạm vi:** Chốt bản vá Docker Production (`P1`) + Nâng cấp Chunking cấu trúc sau HITL 2 (`P2`) + Input & Domain Guardrail 2 tầng & HITL 1 thân thiện người mới (`P3`) + HITL 3 toàn diện gồm Surgical Section Rewrite, Version Rollback, Audit Bar, Bounded Targeted Re-Search & Song ngữ `ENG/VIE` kết hợp A+B (`P4`) + Kiểm thử & Phát hành `v1.1` (`P5`).  
-> **Trạng thái hiện tại:** **`P1` ĐÃ HOÀN THÀNH (`2026-12-13`) — BƯỚC TIẾP THEO: `P2` → `P3` → `P4` → `P5`.**  
+> **Trạng thái hiện tại:** **`v1.1` (`P1` → `P5`) ĐÃ HOÀN THÀNH (`2026-12-20`) — TOÀN BỘ CỔNG CHẤT LƯỢNG XANH.**  
 > **Nguyên tắc bắt buộc (theo `AGENTS.md`):**
 > - **Rule 1 (`No Citation, No Claim`):** Mọi luận điểm sau chunking/rewrite/re-search đều phải đối soát nguồn & `[^REF_X]`, tuyệt đối không bịa đặt.
 > - **Rule 2 (HITL node độc lập):** Không gọi LLM trước `interrupt()` trong `plan_approval`, `source_curation`, `report_review`.
@@ -15,10 +15,10 @@
 | Mã khối | Tên khối công việc | Chi phí API thêm | Trạng thái | Mục tiêu hoàn thành (DoD) |
 |---|---|---:|---|---|
 | **P1** | Chốt & commit 2 bản vá Docker Production | **\$0** | **DONE (`2026-12-13`)** | Commit sạch `docker-compose.prod.yml` + `frontend/Dockerfile` đã kiểm chứng 5/5 container `healthy`, cập nhật `AGENTS.md`, `HANDOFF.md`, `plan.md`, `README.md`, `.env.example`. |
-| **P2** | HITL 2 / Chunking cấu trúc (Markdown/Table-aware + `[Title \| Section]` + ưu tiên mục Results) | **\$0** | **NEXT UP (Pending)** | Module `chunking.py` chạy thuần CPU, không vỡ bảng, không mất mục `Results/Experiments`, unit test 100% pass. |
-| **P3** | Input & Domain Guardrail (2 tầng) + HITL 1 thân thiện người mới (`rationale` + `domain` + preset mục tiêu + `auto_approve_plan` + 1 lượt `replan`) | **\$0** *(chỉ +1 call nếu user bấm Replan)* | Pending | Chặn câu dài/spam/phi nghiên cứu/ngoài CNTT (không chặn nhầm liên ngành), giữ `normalized_topic`; Modal HITL 1 hiện `rationale` + `domain`, hỗ trợ preset & auto-plan. |
-| **P4** | HITL 3 an toàn & chính xác (Surgical Section Rewrite + Python References + `draft_history`/Rollback/Diff + Graceful Budget Fallback + Audit Bar + Bounded Targeted Re-Search + Song ngữ `ENG/VIE` A+B + Font PDF tiếng Việt) | **Giảm 50–70% token khi rewrite** *(chọn `output_language` trước: \$0; dịch chuyển đổi tại HITL 3: ~\$0.011/lần có cache; Re-Search chỉ tốn khi user bật)* | Pending | Khóa mục không chọn, Mục 5 không còn orphan citation, không mất bản nháp khi chạm budget, hỗ trợ 1 mini-loop Re-Search, chuyển đổi `VIE/ENG` giữ nguyên 100% `[^REF_X]` và xuất PDF tiếng Việt không lỗi dấu. |
-| **P5** | Kiểm thử tích hợp, E2E, đồng bộ `docs/spec/*` + `openapi.json` & gắn tag `v1.1` | **\$0** | Pending | `ruff`, `mypy`, toàn bộ unit tests mới + cũ, Playwright E2E, `vite build`, cập nhật `docs/spec/*` khớp code, và Docker prod rebuild đều xanh. |
+| **P2** | HITL 2 / Chunking cấu trúc (Markdown/Table-aware + `[Title \| Section]` + ưu tiên mục Results) | **\$0** | **DONE (`2026-12-20`)** | Module `chunking.py` chạy thuần CPU, không vỡ bảng, không mất mục `Results/Experiments`, `extract_structural_preview` (3k chars), upload-first Web UI, 10/10 unit tests pass. |
+| **P3** | Input & Domain Guardrail (2 tầng) + HITL 1 thân thiện người mới (`rationale` + `domain` + preset mục tiêu + `auto_approve_plan` + 1 lượt `replan`) | **\$0** *(chỉ +1 call nếu user bấm Replan)* | **DONE (`2026-12-20`)** | Chặn câu dài/spam/phi nghiên cứu/ngoài CNTT (không chặn nhầm liên ngành), giữ `normalized_topic`; Modal HITL 1 hiện `rationale` + `domain`, hỗ trợ preset, auto-plan & 1 lượt replan, 4/4 unit tests pass. |
+| **P4** | HITL 3 an toàn & chính xác (Surgical Section Rewrite + Python References + `draft_history`/Rollback/Diff + Graceful Budget Fallback + Audit Bar + Bounded Targeted Re-Search + Song ngữ `ENG/VIE` A+B + Font PDF tiếng Việt) | **Giảm 50–70% token khi rewrite** *(chọn `output_language` trước: \$0; dịch chuyển đổi tại HITL 3: ~\$0.011/lần có cache; Re-Search chỉ tốn khi user bật)* | **DONE (`2026-12-20`)** | Khóa mục không chọn, Mục 5 không còn orphan citation, không mất bản nháp khi chạm budget, hỗ trợ 1 mini-loop Re-Search, chuyển đổi `VIE/ENG` giữ nguyên 100% `[^REF_X]` và xuất PDF tiếng Việt không lỗi dấu, 6/6 unit tests pass. |
+| **P5** | Kiểm thử tích hợp, E2E, đồng bộ `docs/spec/*` + `openapi.json` & gắn tag `v1.1` | **\$0** | **DONE (`2026-12-20`)** | `ruff`, `mypy`, 144 unit tests offline, 5/5 Playwright E2E, `vite build`, đồng bộ `docs/spec/*` + `openapi.json`, và Docker prod rebuild đều xanh. |
 
 ---
 
@@ -44,6 +44,7 @@
 - Khắc phục cắt mù theo ký tự (`_chunk_text`) làm gãy câu, chẻ đôi bảng Markdown (`|...|`).
 - Khắc phục mất nửa sau bài báo khoa học (*Experiments / Results / Ablation / Conclusion*) do cắt cứng 6 chunk đầu (`[:max_chunks]`).
 - Khắc phục chunk "mồ côi ngữ cảnh" thiếu tên bài báo và tên mục cha khi nhúng vector.
+- Khắc phục preview PDF đính kèm ở `planner_node` bị cắt cứng `[:1200]` (chưa đủ hết Abstract/Heading/Conclusion) và khắc phục thứ tự trên Web UI (`/start` chạy trước `/upload-pdf`) khiến Planner trên Web UI chưa nhìn thấy PDF ở vòng đầu.
 
 ### 2.2. Thiết kế kỹ thuật chi tiết
 
@@ -71,24 +72,32 @@
      - Mặc định (không khớp tiêu đề rõ): **60** (ưu tiên nhẹ chunk đầu & giữa để không mất nội dung chính).
 6. **`chunk_document_structured(...) -> list[StructuredChunk]`:**
    - Trả về danh sách `StructuredChunk(text, raw_body, section_path, priority, original_index, has_table)`:
-     - Nếu số chunk sinh ra > `max_chunks` (mặc định `6`): chọn `max_chunks` đoạn có `priority` cao nhất (phá hòa theo `original_index`), sau đó **sắp xếp lại đúng thứ tự xuất hiện ban đầu (`original_index`)**.
+     - Nếu số chunk sinh ra > `max_chunks` (mặc định `6` cho nguồn search/web; **`12` cho `uploaded_pdf`** cấu hình qua `PDF_MAX_CHUNKS` để PDF nền tảng dài giữ đủ ý chính & bảng số liệu): chọn `max_chunks` đoạn có `priority` cao nhất (phá hòa theo `original_index`), sau đó **sắp xếp lại đúng thứ tự xuất hiện ban đầu (`original_index`)**.
      - Gắn tiền tố ngữ cảnh chuẩn hóa vào `text` (dùng cho embedding & Qdrant payload):
        `[Source: <Title> (<Year>) | Section: <section_path>]\n<raw_body>` (nếu không có `year` hoặc `section_path` thì bỏ gọn phần rỗng).
    - **Tương thích tuyệt đối với `is_evidence_grounded_in_text`:** Vì tiền tố chỉ ghép ở đầu trước `raw_body`, mọi trích dẫn nguyên văn trong `raw_body` vẫn là chuỗi con hợp lệ 100% trong `chunk["text"]` và trong `documents[*]["content"]`.
+7. **`extract_structural_preview(text: str, max_chars: int = 3000) -> str` (0 đồng API):**
+   - Thay thế cách cắt cứng `[:1200]` ở `planner_node` cho PDF đính kèm: tái sử dụng `parse_markdown_sections` để rút gọn khung xương bài báo gồm **Title + toàn bộ Abstract + danh sách Heading các mục chính (`#`/`##`) + đoạn đầu Conclusion** (giới hạn `<= 3000` ký tự; fallback lấy đầu + cuối nếu PDF không có heading rõ ràng). Giúp Planner nắm trọn phương pháp, bộ dữ liệu và kết luận của PDF dài mà chỉ tốn ~750 token.
 
-#### B. Tích hợp vào `QdrantService` & `reader_node`
+#### B. Tích hợp vào `QdrantService`, `reader_node`, `planner_node` & Upload-first trên Web UI
 - **`backend/app/services/qdrant_service.py`:**
-  - Cập nhật `ingest_document(..., year: int | None = None)` gọi `chunk_document_structured(...)` thay cho `_chunk_text(...)`.
+  - Cập nhật `ingest_document(..., year: int | None = None, max_chunks: int | None = None)` gọi `chunk_document_structured(...)` thay cho `_chunk_text(...)`.
   - Lưu thêm `section_path`, `section_priority`, `has_table` vào Qdrant payload (`PointStruct.payload`) để hỗ trợ debug và truy vết.
   - Giữ `_chunk_text` làm helper fallback/deprecated để không gãy bất kỳ unit test cũ nào gọi trực tiếp.
-- **`backend/app/graph/nodes/reader.py`:**
-  - Truyền `year=source.year` vào `vector_db.ingest_document(...)` (với PDF upload có thể lấy năm từ `pdf_res.metadata` nếu có).
+- **`backend/app/graph/nodes/reader.py` & `backend/app/config.py`:**
+  - Truyền `year=source.year` vào `vector_db.ingest_document(...)` (với PDF upload lấy năm từ `pdf_res.metadata` nếu có) và truyền `max_chunks=settings.pdf_max_chunks` (mặc định `12`, cấu hình `PDF_MAX_CHUNKS` trong `.env`) cho nguồn `source_type="uploaded_pdf"`.
+- **`backend/app/graph/nodes/planner.py`:**
+  - Nâng cấp `_extract_uploaded_pdf_preview(...)` gọi `extract_structural_preview(parsed.full_text, max_chars=3000)` thay cho `parsed.full_text[:1200]`.
+- **Đồng bộ Upload-first trên Web UI (`routes/research.py`, `upload_service.py`, `ResearchInput.tsx`):**
+  - Cho phép `POST /api/v1/research/upload-pdf` nhận `session_id` tùy chọn (tiền tải lên trả `file_id` tạm) và bổ sung trường tùy chọn `uploaded_file_ids: list[str] = []` trong `POST /api/v1/research/start` (giữ nguyên tương thích ngược với luồng gửi `session_id` cũ).
+  - Trên `ResearchInput.tsx`, tải file PDF lên **trước** rồi mới gọi `/start` kèm `uploaded_file_ids` → đảm bảo trên Web UI, `planner_node` đọc được ngay Structural Preview của PDF nền tảng từ vòng đầu tiên giống 100% chế độ CLI/Benchmark.
 
 ### 2.3. Kiểm thử cần viết (`backend/tests/unit/test_v1_1_chunking.py`)
 1. Test `strip_references_section`: cắt sạch `## References` cuối bài, không cắt nhầm chữ "references" nằm giữa đoạn văn.
 2. Test bảo vệ bảng Markdown: bảng ngắn giữ nguyên 1 khối; bảng dài > `chunk_size` tách ra nhiều chunk và **mọi chunk con đều có đủ 2 dòng header cột**.
-3. Test ưu tiên mục `Results` trên bài báo giả lập 12 mục (~30,000 ký tự, `max_chunks=6`): xác nhận `Abstract`, `Methodology`, `Experiments/Results` (có bảng), `Conclusion` đều được giữ lại thay vì bị cắt cụt ở mục 2–3; thứ tự chunk trả về vẫn tăng dần theo `original_index`.
+3. Test ưu tiên mục `Results` trên bài báo giả lập 12 mục (~30,000 ký tự, `max_chunks=6` cho web và `max_chunks=12` cho `uploaded_pdf`): xác nhận `Abstract`, `Methodology`, `Experiments/Results` (có bảng), `Conclusion` đều được giữ lại thay vì bị cắt cụt ở mục 2–3; thứ tự chunk trả về vẫn tăng dần theo `original_index`.
 4. Test tiền tố `[Source: ... | Section: ...]` xuất hiện đúng trong chunk text và `is_evidence_grounded_in_text` khớp 100% trích dẫn nguyên văn nằm trong `raw_body`.
+5. Test `extract_structural_preview`: trích đủ `Abstract` + `Outline headings` + `Conclusion` trong `<= 3000` ký tự trên PDF dài nhiều tác giả, và test luồng upload-first gắn `uploaded_file_ids` vào `initial_state` trước khi `planner_node` chạy.
 
 ---
 

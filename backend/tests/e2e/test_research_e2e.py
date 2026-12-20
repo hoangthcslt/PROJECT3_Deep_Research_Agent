@@ -290,3 +290,84 @@ def test_e2e_reload_recovers_pending_hitl_state(page: Page, e2e_servers: E2EServ
     page.reload(wait_until="domcontentloaded")
     expect(page.locator(".status-pill")).to_have_text("WAITING_PLAN_APPROVAL")
     expect(page.get_by_role("dialog", name="Phê duyệt kế hoạch nghiên cứu")).to_be_visible()
+
+
+def test_e2e_v1_1_hitl1_replan_hitl3_audit_diff_and_bilingual(
+    page: Page,
+    e2e_servers: E2EServers,
+) -> None:
+    """v1.1 E2E: Research Goal + Language selectors -> HITL 1 rationale & 1-shot replan -> HITL 3 Audit Bar, Diff & ENG translation."""
+    from playwright.sync_api import expect
+
+    page.goto(e2e_servers.frontend_url, wait_until="domcontentloaded")
+
+    # Screen 1 v1.1 controls: char counter, Research Goal cards, Output Language selector
+    topic = "Khảo sát kiến trúc LangGraph, CrewAI và AutoGen cho ứng dụng sản xuất"
+    page.locator("#research-question").fill(topic)
+    expect(page.locator(".char-counter")).to_contain_text(f"{len(topic)} / 2000")
+    page.get_by_role("button", name=re.compile("Nhập môn & Tổng quan")).click()
+    page.get_by_role("button", name=re.compile("Tiếng Việt")).click()
+    page.get_by_role("button", name="Bắt đầu nghiên cứu").click()
+
+    page.wait_for_url(re.compile(r".*/research/[0-9a-f-]+$"))
+    session_id = page.url.rsplit("/", 1)[-1]
+
+    # HITL 1 v1.1: domain/goal badges, beginner rationale, and 1-shot AI replan
+    hitl1 = page.get_by_role("dialog", name="Phê duyệt kế hoạch nghiên cứu")
+    expect(hitl1).to_be_visible()
+    expect(hitl1).to_contain_text("Multi-Agent AI Systems")
+    expect(hitl1).to_contain_text("Nhập môn & Tổng quan")
+    expect(hitl1.locator(".plan-rationale")).to_have_count(3)
+
+    replan_toggle = hitl1.locator(".replan-toggle-btn")
+    replan_toggle.click()
+    hitl1.locator(".replan-textarea").fill("Tập trung hơn vào triển khai thực tế tại doanh nghiệp")
+    hitl1.get_by_role("button", name=re.compile("Đề xuất lại kế hoạch")).click()
+
+    # Reappears with 1/1 replan exhausted
+    expect(hitl1).to_be_visible()
+    expect(hitl1.locator(".replan-toggle-btn")).to_be_disabled()
+    expect(hitl1.locator(".replan-toggle-btn")).to_contain_text("Đã dùng 1/1")
+
+    hitl1.get_by_role("button", name=re.compile("Phê duyệt nguyên bản")).click()
+
+    # HITL 2: Approve all sources
+    hitl2 = page.get_by_role("dialog", name="Tuyển chọn nguồn tài liệu")
+    expect(hitl2).to_be_visible()
+    hitl2.get_by_role("button", name=re.compile("Xác nhận đọc sâu")).click()
+
+    # HITL 3 v1.1: Audit Summary Bar, Version Switcher, Diff view, and Bilingual ENG switch
+    hitl3 = page.get_by_role("dialog", name="Duyệt báo cáo nháp")
+    expect(hitl3).to_be_visible()
+    expect(hitl3.locator(".audit-summary-bar")).to_contain_text("Độ phủ:")
+    expect(hitl3.locator(".audit-summary-bar")).to_contain_text("Trích dẫn hợp lệ:")
+    expect(hitl3.get_by_role("button", name="Bản gốc v0")).to_be_visible()
+
+    # Surgical rewrite on Section 3 -> creates v1
+    hitl3.get_by_role("button", name="Yêu cầu viết lại").click()
+    hitl3.locator(".rewrite-box").get_by_text("3. Phân tích Chuyên sâu & Ma trận So sánh").click()
+    hitl3.locator("textarea").fill("Nhấn mạnh kiểm soát luồng tất định ở Mục 3")
+    hitl3.get_by_role("button", name="Gửi yêu cầu viết lại").click()
+
+    expect(hitl3).to_contain_text("Lượt viết lại: 1 / 2")
+    expect(hitl3.get_by_role("button", name="Bản sửa v1")).to_be_visible()
+
+    # Toggle Diff view
+    hitl3.get_by_role("button", name=re.compile("Xem thay đổi so với bản trước")).click()
+    expect(hitl3.locator(".diff-view")).to_be_visible()
+    hitl3.get_by_role("button", name=re.compile("Xem thay đổi so với bản trước")).click()
+
+    # Switch to English in HITL 3 modal (Option B protected-token translation)
+    hitl3.locator(".bilingual-switcher").get_by_role("button", name=re.compile("English")).click()
+    expect(hitl3.locator(".draft-preview-box")).to_contain_text("Multi-Agent Architecture Survey")
+    expect(hitl3.locator(".draft-preview-box")).to_contain_text("Executive Summary")
+
+    # Approve the translated English version -> publishes English report on Screen 3
+    hitl3.get_by_role("button", name=re.compile("Phê duyệt & Xuất bản")).click()
+    expect(hitl3).to_be_hidden()
+    expect(page.locator(".status-pill")).to_have_text("COMPLETED")
+
+    page.get_by_role("button", name=re.compile("Mở báo cáo chi tiết")).click()
+    page.wait_for_url(f"**/report/{session_id}")
+    expect(page.locator("article.markdown-body")).to_contain_text("Multi-Agent Architecture Survey")
+    expect(page.locator(".bilingual-switcher")).to_be_visible()

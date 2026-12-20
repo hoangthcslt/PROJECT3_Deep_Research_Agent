@@ -1,4 +1,4 @@
-# 🔬 MOWSIS — AI Deep Research Agent (`v1.0`)
+# 🔬 MOWSIS — AI Deep Research Agent (`v1.1`)
 
 ### Hệ thống Hỗ trợ Khảo sát, Phân tích và Tổng hợp Tài liệu Khoa học ngành CNTT bằng AI Agent
 
@@ -64,13 +64,13 @@ START ──► [1. Planner (v2)] ──► [HITL 1: plan_approval (interrupt)]
 | **Embedding Model** | `gemini-embedding-001` (`768 dims`) | Dùng SDK `google-genai` v1beta + **SQLite SHA-256 Embedding Cache**. |
 | **Agent Framework** | `LangGraph` + `AsyncPostgresSaver` | 10 node (3 HITL tách node riêng, không gọi lại LLM khi resume). |
 | **Search & Parsing** | `Semantic Scholar API` (`aiolimiter` 1 req/s), `Tavily Search`, `PyMuPDF4LLM`, `httpx` | SQLite cache cho Search & `read_url`; bảo vệ SSRF (cả redirect); giữ bảng Markdown từ PDF; fallback abstract khi gặp paywall/403. |
-| **Backend & API** | `FastAPI` (Python 3.11) + `Alembic` | OpenAPI 3.1 (`docs/openapi.json`), WebSocket v1, Rate Limiting (`60 req/min/IP`), xuất `.md` / `.pdf` (UTF-8) / `.bib`. |
-| **Frontend UI** | `React 19` + `TypeScript` + `Vite` + `Nginx` | 4 màn hình: Input, Live Progress + 3 HITL Modals, Report Viewer + Citation Popover, Knowledge Graph (`react-force-graph-2d`). |
-| **Testing & CI** | `pytest` (124+ offline unit tests), `Playwright` (4 E2E Chromium), `ruff`, `mypy` | GitHub Actions chạy tự động cả `backend-unit` và `e2e-playwright`. |
+| **Backend & API** | `FastAPI` (Python 3.11) + `Alembic` | OpenAPI 3.1 (`v1.1.0`, `docs/openapi.json`), WebSocket v1, Rate Limiting (`60 req/min/IP`), Guardrail 2 tầng, Chunking cấu trúc giữ bảng, Surgical Section Edit + Bounded Re-Search, dịch song ngữ `/translate` (có cache), xuất `.md` / `.pdf` (UTF-8 tiếng Việt `fonts-dejavu-core`) / `.bib`. |
+| **Frontend UI** | `React 19` + `TypeScript` + `Vite` + `Nginx` | 4 màn hình: Input (upload-first PDF, mục tiêu khảo sát, ngôn ngữ báo cáo), Live Progress + 3 HITL Modals (rationale + 1-shot replan, Audit Bar + Rollback + Diff + ENG/VIE), Report Viewer + Citation Popover + chuyển đổi song ngữ, Knowledge Graph (`react-force-graph-2d`). |
+| **Testing & CI** | `pytest` (144 offline unit tests), `Playwright` (5 E2E Chromium), `ruff`, `mypy` | GitHub Actions chạy tự động cả `backend-unit` và `e2e-playwright`. |
 
 ---
 
-## 📊 Kết quả Đánh giá Thực nghiệm (`W6-1` → `W6-6`)
+## 📊 Kết quả Đánh giá Thực nghiệm (`W6-1` → `W6-6` — đo trên bản `v1.0` / prompt `v2`)
 
 Chạy thực nghiệm thật trên **10 Test Cases (`TC01`–`TC10`) × 3 lượt = 30 runs (`0` lỗi fail)** với phiên bản prompt `v2` đóng băng (`gemini-2.5-flash`), chấm chéo bởi **Claude Sonnet Judge v2** (đã hiệu chỉnh trên **30 luận điểm gán nhãn tay mù**: Raw Agreement `73.33%`, Cohen's κ = `0.4872`, Recall `91.67%`). Chi tiết đầy đủ tại [`evaluation/W6_EVALUATION_REPORT.md`](evaluation/W6_EVALUATION_REPORT.md).
 
@@ -168,16 +168,16 @@ cd backend
 Deep Research Agent/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                  # FastAPI entrypoint, AsyncPostgresSaver lifespan, OpenAPI 1.0
+│   │   ├── main.py                  # FastAPI entrypoint, AsyncPostgresSaver lifespan, OpenAPI 1.1.0
 │   │   ├── config.py                # Pydantic-settings đọc từ .env (không hardcode bí mật)
-│   │   ├── api/                     # REST routes (research, export, graph), WebSocket v1, middleware
+│   │   ├── api/                     # REST routes (research, translate, export, graph), WebSocket v1, middleware
 │   │   ├── db/                      # SQLAlchemy ORM 6 bảng, enums, ResearchRepository
 │   │   ├── evaluation/              # Bộ benchmark 10 TC, Claude Judge v2, metrics, resumable runner
 │   │   ├── graph/                   # DeepResearchState, workflow 10 node, conditional edges, nodes/
-│   │   ├── guardrails/              # Citation Guardrail & Content Safety / Prompt Injection defense
+│   │   ├── guardrails/              # Citation Guardrail & Content Safety / Input Guardrail
 │   │   ├── models/                  # Pydantic contracts & SessionBudget cứng
 │   │   ├── prompts/                 # Prompt có phiên bản (v1 & v2 đóng băng)
-│   │   ├── services/                # llm_service (Gemini/Claude), embedding+cache, qdrant, neo4j, export, golden_replay
+│   │   ├── services/                # llm_service, embedding+cache, chunking, report_sections, qdrant, neo4j, export, golden_replay
 │   │   └── tools/                   # search_papers, search_web, read_url (SSRF+cache), parse_pdf, extract_findings
 │   ├── alembic/                     # Migration PostgreSQL
 │   ├── tests/                       # unit/ (offline), integration/ (chạy tay), e2e/ (Playwright), fixtures/ (PDF + golden_runs)

@@ -80,11 +80,12 @@ def build_research_graph(checkpointer: BaseCheckpointSaver | None = None) -> Any
     workflow.add_edge(START, "planner")
     workflow.add_edge("planner", "plan_approval")
 
-    # HITL 1 branching: proceed to searcher or exit if cancelled
+    # HITL 1 branching: proceed to searcher, replan once via planner, or exit if cancelled/failed
     workflow.add_conditional_edges(
         "plan_approval",
         route_after_plan_approval,
         {
+            "planner": "planner",
             "searcher": "searcher",
             END: END,
         },
@@ -120,12 +121,13 @@ def build_research_graph(checkpointer: BaseCheckpointSaver | None = None) -> Any
 
     workflow.add_edge("synthesizer", "report_review")
 
-    # HITL 3 branching: loop back to rewrite or finalize
+    # HITL 3 branching: loop back to rewrite, bounded 1-loop re-search, or finalize
     workflow.add_conditional_edges(
         "report_review",
         route_after_report_review,
         {
             "synthesizer": "synthesizer",
+            "searcher": "searcher",
             END: END,
         },
     )

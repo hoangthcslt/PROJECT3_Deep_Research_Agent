@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
@@ -27,7 +27,12 @@ from app.config import settings
 from app.db.enums import SessionStatus
 from app.db.repository import ResearchRepository
 from app.graph.workflow import build_research_graph
-from app.models.budget import SessionBudget, estimate_gemini_cost_usd
+from app.models.budget import BudgetExhaustedError, SessionBudget, estimate_gemini_cost_usd
+from app.services.llm_service import LLMService
+from app.services.report_sections import (
+    detect_report_language,
+    translate_report_preserving_citations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,9 +60,15 @@ class SessionRecord:
     status: str = SessionStatus.INITIALIZED.value
     uploaded_files: list[str] = field(default_factory=list)
     priority_urls: list[str] = field(default_factory=list)
+    research_goal: str = "technical"
+    auto_approve_plan: bool = False
+    output_language: str = "auto"
+    translated_drafts: dict[str, dict[str, Any]] = field(default_factory=dict)
     pending_interrupt: dict[str, Any] | None = None
     last_resumed_interrupt_key: str | None = None
     loop_count: int = 0
+    replan_count: int = 0
+    max_replans: int = 1
     rewrite_count: int = 0
     max_rewrites: int = 2
     tokens_used: int = 0
@@ -196,6 +207,7 @@ class ResearchSessionRunner:
                 rec.input_tokens = int(values.get("input_tokens", rec.input_tokens))
                 rec.output_tokens = int(values.get("output_tokens", rec.output_tokens))
                 rec.loop_count = int(values.get("loop_count", rec.loop_count))
+                rec.replan_count = int(values.get("replan_count", rec.replan_count))
                 rec.rewrite_count = int(values.get("rewrite_count", rec.rewrite_count))
                 rec.coverage_score = float(values.get("coverage_score", rec.coverage_score))
                 interrupt_val = self._extract_interrupt(state_snap)
@@ -309,6 +321,9 @@ class ResearchSessionRunner:
         uploaded_files: list[str] | None = None,
         priority_urls: list[str] | None = None,
         session_id: str | None = None,
+        research_goal: str = "technical",
+        auto_approve_plan: bool = False,
+        output_language: str = "auto",
     ) -> SessionRecord:
         """Create a new research session and launch the LangGraph pipeline in the background."""
         sid = session_id or str(uuid.uuid4())
@@ -324,6 +339,9 @@ class ResearchSessionRunner:
             status=SessionStatus.INITIALIZED.value,
             uploaded_files=list(uploaded_files or []),
             priority_urls=cleaned_urls,
+            research_goal=research_goal,
+            auto_approve_plan=auto_approve_plan,
+            output_language=output_language,
             max_rewrites=settings.max_rewrites,
             budget=SessionBudget(
                 max_loops=max_loops,
@@ -340,8 +358,17 @@ class ResearchSessionRunner:
             "year_range": year_range,
             "user_uploaded_files": list(record.uploaded_files),
             "priority_urls": list(record.priority_urls),
+            "output_language": output_language,
             "research_plan": [],
             "plan_approved": False,
+            "normalized_topic": "",
+            "scope_status": "in_scope",
+            "scope_warning": None,
+            "research_goal": research_goal,
+            "research_domain": "",
+            "auto_approve_plan": auto_approve_plan,
+            "plan_feedback": None,
+            "replan_count": 0,
             "sources": [],
             "sources_found": [],
             "approved_source_ids": [],
@@ -365,6 +392,11 @@ class ResearchSessionRunner:
             "max_rewrites": settings.max_rewrites,
             "rewrite_sections": [],
             "citation_audit": {},
+            "draft_history": [],
+            "rewrite_warning": None,
+            "targeted_re_search_active": False,
+            "targeted_re_search_queries": [],
+            "report_language": "",
             "tokens_used": 0,
             "input_tokens": 0,
             "output_tokens": 0,
@@ -416,6 +448,8 @@ class ResearchSessionRunner:
                             record.output_tokens = int(update["output_tokens"])
                         if "loop_count" in update:
                             record.loop_count = int(update["loop_count"])
+                        if "replan_count" in update:
+                            record.replan_count = int(update["replan_count"])
                         if "rewrite_count" in update:
                             record.rewrite_count = int(update["rewrite_count"])
                         if "coverage_score" in update:
@@ -429,6 +463,12 @@ class ResearchSessionRunner:
                         payload["plan"] = [
                             sq.model_dump() if hasattr(sq, "model_dump") else sq for sq in plan
                         ]
+                        if update.get("research_domain"):
+                            payload["domain"] = update["research_domain"]
+                        if update.get("normalized_topic"):
+                            payload["normalized_topic"] = update["normalized_topic"]
+                        if update.get("scope_status"):
+                            payload["scope_status"] = update["scope_status"]
                     elif node_name == "searcher" and isinstance(update, dict):
                         sources = update.get("sources") or update.get("sources_found") or []
                         payload["count"] = len(sources)
@@ -458,6 +498,7 @@ class ResearchSessionRunner:
                 record.input_tokens = int(values.get("input_tokens", record.input_tokens))
                 record.output_tokens = int(values.get("output_tokens", record.output_tokens))
                 record.loop_count = int(values.get("loop_count", record.loop_count))
+                record.replan_count = int(values.get("replan_count", record.replan_count))
                 record.rewrite_count = int(values.get("rewrite_count", record.rewrite_count))
                 record.coverage_score = float(values.get("coverage_score", record.coverage_score))
 
@@ -594,6 +635,19 @@ class ResearchSessionRunner:
                             "Research plan must contain between 3 and 5 non-empty sub-questions."
                         )
                     resume_payload["plan"] = valid_items
+                elif action == "replan":
+                    feedback = str(data.get("feedback") or data.get("comment") or "").strip()
+                    if not feedback:
+                        raise SessionValidationError("Replan feedback must not be empty.")
+                    effective_replans = max(
+                        rec.replan_count,
+                        int(rec.pending_interrupt.get("replan_count", 0)),
+                    )
+                    if effective_replans >= rec.max_replans:
+                        raise SessionConflictError(
+                            f"Maximum replan limit ({rec.max_replans}) reached. Please approve, modify, or cancel."
+                        )
+                    resume_payload["feedback"] = feedback
                 elif action != "approve":
                     raise SessionValidationError(f"Unsupported action '{action}' for plan approval.")
 
@@ -616,21 +670,66 @@ class ResearchSessionRunner:
                         raise SessionConflictError(
                             f"Maximum rewrite limit ({rec.max_rewrites}) reached. Please approve or cancel."
                         )
+                    rewrite_mode = str(data.get("rewrite_mode") or "rewrite_only")
+                    if rewrite_mode not in ("rewrite_only", "re_search"):
+                        raise SessionValidationError(
+                            f"Unsupported rewrite_mode '{rewrite_mode}'; expected 'rewrite_only' or 're_search'."
+                        )
+                    if rewrite_mode == "re_search":
+                        remaining = max(
+                            0,
+                            (
+                                rec.budget.session_token_budget
+                                if rec.budget is not None
+                                else settings.session_token_budget
+                            )
+                            - max(rec.tokens_used, rec.budget.tokens_used if rec.budget is not None else 0),
+                        )
+                        if remaining < 20_000:
+                            raise SessionConflictError(
+                                f"Ngân sách token còn lại ({remaining:,} < 20,000) không đủ để tìm thêm nguồn mới. "
+                                "Vui lòng chọn chế độ chỉ viết lại từ nguồn hiện có hoặc phê duyệt bản hiện tại."
+                            )
                     resume_payload["feedback"] = feedback
                     resume_payload["sections"] = list(data.get("sections") or [])
-                elif action != "approve":
+                    resume_payload["rewrite_mode"] = rewrite_mode
+                elif action == "approve":
+                    selected_version = data.get("selected_version")
+                    selected_language = data.get("selected_language")
+                    if selected_version is not None:
+                        resume_payload["selected_version"] = int(selected_version)
+                    if selected_language in ("vi", "en"):
+                        history = rec.pending_interrupt.get("draft_history") or []
+                        resolved_ver = (
+                            int(selected_version)
+                            if selected_version is not None
+                            else (len(history) - 1 if history else 0)
+                        )
+                        cached = rec.translated_drafts.get(f"v{resolved_ver}_{selected_language}")
+                        if cached and cached.get("markdown_content"):
+                            resume_payload["selected_markdown"] = cached["markdown_content"]
+                            resume_payload["selected_language"] = selected_language
+                else:
                     raise SessionValidationError(f"Unsupported action '{action}' for report review.")
 
             # Mark interrupt consumed before spawning resume task (guarantees idempotency)
-            rec.last_resumed_interrupt_key = f"{int_type}:{rec.loop_count}:{rec.rewrite_count}:{action}"
+            rec.last_resumed_interrupt_key = (
+                f"{int_type}:{rec.loop_count}:{rec.replan_count}:{rec.rewrite_count}:{action}"
+            )
             rec.pending_interrupt = None
             rec.status = (
                 SessionStatus.CANCELLED.value
                 if action == "cancel"
+                else SessionStatus.PLANNING.value
+                if int_type == "WAITING_PLAN_APPROVAL" and action == "replan"
                 else SessionStatus.SEARCHING.value
                 if int_type == "WAITING_PLAN_APPROVAL"
                 else SessionStatus.READING.value
                 if int_type == "WAITING_SOURCE_CURATION"
+                else SessionStatus.SEARCHING.value
+                if int_type == "WAITING_REPORT_APPROVAL"
+                and action == "rewrite"
+                and resume_payload.get("rewrite_mode") == "re_search"
                 else SessionStatus.SYNTHESIZING.value
             )
             rec.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
@@ -682,8 +781,161 @@ class ResearchSessionRunner:
             "updated_at": rec.updated_at,
         }
 
-    async def aget_report_data(self, session_id: str) -> dict[str, Any] | None:
-        """Async report lookup supporting AsyncPostgresSaver checkpoints and PostgreSQL fallback."""
+    async def translate_report(
+        self,
+        session_id: str,
+        target_language: Literal["vi", "en"],
+        version: int | None = None,
+        *,
+        llm: LLMService | None = None,
+    ) -> dict[str, Any]:
+        """
+        On-demand Protected-Token report translation (v1.1 P4 — Mục 8, Option B).
+        Allowed when session is paused at HITL 3 (`WAITING_REPORT_APPROVAL`) or `COMPLETED`.
+        Uses `record.translated_drafts` cache (0 repeat LLM calls) and enforces >= 8,000 remaining tokens.
+        """
+        rec = await self._get_or_restore_record(session_id)
+
+        async with rec.lock:
+            if rec.status not in (
+                SessionStatus.WAITING_REPORT_APPROVAL.value,
+                SessionStatus.COMPLETED.value,
+            ):
+                raise SessionConflictError(
+                    f"Cannot translate report while session '{session_id}' is in status '{rec.status}'."
+                )
+
+            try:
+                state_snap = await self._aget_graph_state(session_id)
+            except Exception:
+                state_snap = None
+            values = state_snap.values if (state_snap and isinstance(state_snap.values, dict)) else {}
+
+            history = list(values.get("draft_history") or [])
+            if not history and rec.pending_interrupt:
+                history = list(rec.pending_interrupt.get("draft_history") or [])
+
+            raw_sources = list(values.get("sources") or values.get("sources_found") or [])
+            if not raw_sources:
+                report_fallback = await self.aget_report_data(session_id)
+                if report_fallback:
+                    raw_sources = list(report_fallback.get("citations") or [])
+
+            # Resolve version and source markdown
+            if history:
+                resolved_ver = version if version is not None else len(history) - 1
+                matched_entry = next(
+                    (e for e in history if int(e.get("version", -1)) == resolved_ver),
+                    None,
+                )
+                if matched_entry is None:
+                    raise SessionValidationError(f"Draft version v{resolved_ver} not found.")
+                source_markdown = str(matched_entry.get("markdown") or "")
+            else:
+                resolved_ver = 0 if version is None else version
+                if resolved_ver != 0:
+                    raise SessionValidationError(f"Draft version v{resolved_ver} not found.")
+                source_markdown = str(
+                    values.get("final_report")
+                    or values.get("report_draft")
+                    or values.get("report")
+                    or (rec.pending_interrupt.get("report_draft") if rec.pending_interrupt else "")
+                    or ""
+                )
+                if not source_markdown:
+                    report_fallback = await self.aget_report_data(session_id)
+                    if report_fallback:
+                        source_markdown = str(report_fallback.get("markdown_content") or "")
+
+            if not source_markdown.strip():
+                raise SessionConflictError("No report content available yet to translate.")
+
+            # Short-circuit if already in target_language (0 LLM calls)
+            current_lang = detect_report_language(source_markdown)
+            if current_lang == target_language:
+                return {
+                    "session_id": session_id,
+                    "version": resolved_ver,
+                    "target_language": target_language,
+                    "markdown_content": source_markdown,
+                    "cached": True,
+                    "citations_preserved": True,
+                    "missing_citations": [],
+                    "warning": None,
+                    "tokens_used": 0,
+                }
+
+            # Cache hit -> instant return with 0 LLM calls
+            cache_key = f"v{resolved_ver}_{target_language}"
+            if cache_key in rec.translated_drafts:
+                cached = rec.translated_drafts[cache_key]
+                return {
+                    **cached,
+                    "cached": True,
+                    "tokens_used": 0,
+                }
+
+            # Token budget check (>= 8,000 remaining tokens required)
+            budget_limit = (
+                rec.budget.session_token_budget
+                if rec.budget is not None
+                else settings.session_token_budget
+            )
+            consumed = max(rec.tokens_used, rec.budget.tokens_used if rec.budget is not None else 0)
+            remaining = max(0, budget_limit - consumed)
+            if remaining < 8_000:
+                raise SessionConflictError(
+                    f"Ngân sách token còn lại ({remaining:,} < 8,000) không đủ để dịch báo cáo."
+                )
+
+            try:
+                tr_res = await translate_report_preserving_citations(
+                    markdown=source_markdown,
+                    sources=raw_sources,
+                    target_language=target_language,
+                    llm=llm,
+                    budget=rec.budget,
+                )
+            except BudgetExhaustedError as exc:
+                raise SessionConflictError(str(exc)) from exc
+
+            rec.tokens_used += tr_res.total_tokens
+            rec.input_tokens += tr_res.input_tokens
+            rec.output_tokens += tr_res.output_tokens
+            rec.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+            payload: dict[str, Any] = {
+                "session_id": session_id,
+                "version": resolved_ver,
+                "target_language": target_language,
+                "markdown_content": tr_res.markdown,
+                "cached": False,
+                "citations_preserved": tr_res.citations_preserved,
+                "missing_citations": tr_res.missing_citations,
+                "warning": tr_res.warning,
+                "tokens_used": tr_res.total_tokens,
+            }
+            rec.translated_drafts[cache_key] = payload
+
+            await self._ws.emit(
+                session_id,
+                "TOKEN_USAGE",
+                {
+                    "tokens_used": rec.tokens_used,
+                    "token_budget": budget_limit,
+                    "loop_count": rec.loop_count,
+                    "rewrite_count": rec.rewrite_count,
+                },
+            )
+            return payload
+
+    async def aget_report_data(
+        self,
+        session_id: str,
+        *,
+        lang: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Async report lookup supporting AsyncPostgresSaver checkpoints, cached translations, and PostgreSQL fallback."""
         rec = await self._get_or_restore_record(session_id)
         try:
             state_snap = await self._aget_graph_state(session_id)
@@ -693,6 +945,18 @@ class ResearchSessionRunner:
 
         markdown = values.get("final_report") or values.get("report_draft") or values.get("report")
         if markdown:
+            if lang in ("vi", "en"):
+                history = list(values.get("draft_history") or [])
+                latest_ver = len(history) - 1 if history else 0
+                cached = rec.translated_drafts.get(f"v{latest_ver}_{lang}")
+                if not cached:
+                    # Fallback to any cached translation matching target lang
+                    cached = next(
+                        (v for v in reversed(list(rec.translated_drafts.values())) if v.get("target_language") == lang),
+                        None,
+                    )
+                if cached and cached.get("markdown_content"):
+                    markdown = cached["markdown_content"]
             raw_sources = values.get("sources") or values.get("sources_found") or []
             citations: list[dict[str, Any]] = [
                 s.model_dump() if hasattr(s, "model_dump") else dict(s) for s in raw_sources

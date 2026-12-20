@@ -1066,6 +1066,8 @@ a {
 .hitl-modal-lg {
   max-width: 760px !important;
   width: 92% !important;
+  max-height: 90vh;
+  overflow-y: auto;
 }
 
 .hitl-modal-xl {
@@ -1411,4 +1413,349 @@ a {
 
 .graph-canvas {
   overflow: hidden;
+}
+
+/* ═══════════════════════════════════════════════
+   v1.1 P3 Additions: Query Counter, Research Goal,
+   Auto-Approve Toggle & Beginner-Friendly HITL 1
+   ═══════════════════════════════════════════════ */
+
+.query-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.char-counter {
+  font-size: 0.78rem;
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+}
+
+.char-counter.limit-reached {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.field-hint {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+.goal-selector {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-sm);
+}
+
+.goal-card {
+  text-align: center;
+  padding: 12px 10px;
+}
+
+.auto-approve-toggle {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.84rem !important;
+  font-weight: 500 !important;
+  color: var(--color-text) !important;
+  cursor: pointer;
+}
+
+.scope-warning-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: var(--space-md);
+  border-radius: var(--radius-sm);
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
+  font-size: 0.85rem;
+}
+
+.plan-meta-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: var(--space-md);
+}
+
+.plan-meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.meta-chip-accent {
+  border-color: rgba(99, 102, 241, 0.45);
+  background: rgba(99, 102, 241, 0.14);
+  color: #c7d2fe;
+}
+
+.plan-normalized-topic {
+  font-size: 0.84rem;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--color-border);
+}
+
+.plan-editor-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plan-rationale {
+  margin-left: 30px;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.replan-panel {
+  margin-top: var(--space-sm);
+  margin-bottom: var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.replan-toggle-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  background: none;
+  border: none;
+  color: #c7d2fe;
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.replan-toggle-btn:disabled {
+  color: var(--color-text-muted);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.replan-toggle-btn span {
+  flex: 1;
+}
+
+.replan-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.replan-textarea {
+  font-size: 0.88rem;
+  padding: 8px 10px;
+}
+
+/* ═══════════════════════════════════════════════
+   v1.1 P4 Additions: Audit Summary Bar, Version Switcher,
+   LCS Diff View, Re-Search Mode & Bilingual ENG/VIE
+   ═══════════════════════════════════════════════ */
+
+.lang-selector {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-sm);
+}
+
+.lang-pill-btn {
+  padding: 10px 12px;
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.lang-pill-btn:hover {
+  background: var(--color-surface-hover);
+}
+
+.lang-pill-btn.active {
+  border-color: var(--color-primary);
+  background: rgba(99, 102, 241, 0.14);
+  box-shadow: var(--shadow-glow);
+}
+
+.audit-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+  margin-bottom: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  font-size: 0.82rem;
+  color: var(--color-text);
+}
+
+.audit-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.audit-item svg {
+  color: var(--color-success);
+}
+
+.hitl3-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: var(--space-sm);
+}
+
+.version-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+}
+
+.version-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.version-pill.active {
+  border-color: var(--color-primary);
+  background: rgba(99, 102, 241, 0.2);
+  color: #e0e7ff;
+  font-weight: 600;
+}
+
+.bilingual-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.lang-mini-btn {
+  padding: 4px 9px;
+  border-radius: var(--radius-full);
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lang-mini-btn.active {
+  background: var(--color-primary);
+  color: #fff;
+  font-weight: 600;
+}
+
+.lang-mini-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.translating-banner {
+  padding: 8px 12px;
+  margin-bottom: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.4);
+  color: #c7d2fe;
+  font-size: 0.84rem;
+}
+
+.diff-view {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.diff-line {
+  display: flex;
+  gap: 8px;
+  padding: 1px 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-line.diff-add {
+  background: rgba(16, 185, 129, 0.16);
+  color: #a7f3d0;
+}
+
+.diff-line.diff-del {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fecaca;
+  text-decoration: line-through;
+}
+
+.diff-marker {
+  width: 12px;
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+.rewrite-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rewrite-mode-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.rewrite-mode-option.active {
+  border-color: var(--color-primary);
+  background: rgba(99, 102, 241, 0.16);
+}
+
+.rewrite-mode-option.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
