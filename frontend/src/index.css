@@ -1,8 +1,4 @@
-/* Clean full-width root reset for Mowsis Deep Research Agent */
-:root {
-  color-scheme: dark;
-}
-
+/* Base root reset — Single Light Theme powered by design tokens */
 html,
 body,
 #root {
@@ -11,6 +7,10 @@ body,
   margin: 0;
   padding: 0;
   text-align: left;
-  background: #0f1117;
-  color: #e4e6f0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
