@@ -13,9 +13,11 @@ import pytest
 import respx
 
 from app.guardrails.citation_guard import (
+    _LINK_CHECK_CACHE,
     audit_report_citations,
     check_single_link,
     extract_inline_citations,
+    prune_uncited_claim_sentences,
     verify_evidence_in_documents,
 )
 from app.models.schemas import ExtractedFinding, SourceMetadata
@@ -129,3 +131,72 @@ async def test_check_single_link_fallback_to_get_on_405():
         async with httpx.AsyncClient() as client:
             is_alive = await check_single_link("https://example.com/no-head", client=client)
             assert is_alive is True
+
+
+@pytest.mark.asyncio
+async def test_check_single_link_accepts_anti_bot_429_and_503_but_rejects_404():
+    """Anti-bot / rate-limit responses (e.g. Medium 429, Cloudflare 503) must not strip valid citations."""
+    _LINK_CHECK_CACHE.clear()
+    with respx.mock(base_url="https://medium.com") as mock:
+        mock.head("/article-429").respond(status_code=429)
+        mock.get("/article-429").respond(status_code=429)
+        mock.head("/cloudflare-503").respond(status_code=503)
+        mock.get("/cloudflare-503").respond(status_code=503)
+        mock.head("/missing-404").respond(status_code=404)
+        mock.get("/missing-404").respond(status_code=404)
+
+        async with httpx.AsyncClient() as client:
+            assert await check_single_link("https://medium.com/article-429", client=client) is True
+            assert await check_single_link("https://medium.com/cloudflare-503", client=client) is True
+            assert await check_single_link("https://medium.com/missing-404", client=client) is False
+
+
+def test_prune_uncited_preserves_decimals_domains_and_adjacent_sentences():
+    """Pruning an uncited sentence with decimals/domains/abbreviations must remove the whole sentence cleanly without clipping."""
+    report = (
+        "## 1. Executive Summary\n\n"
+        "This uncited claim from medium.com (e.g., CrewAI v0.28) achieves 98.5% accuracy with 0.25 latency out of 1.00 on internal benchmarks. "
+        "Verified roles and tasks are coordinated by CrewAI [^REF_1].\n"
+    )
+    sources = [
+        SourceMetadata(
+            source_id="REF_1",
+            title="CrewAI Guide",
+            url="https://medium.com/crewai",
+            source_type="webpage",
+        )
+    ]
+
+    audit = audit_report_citations(report, sources, check_uncited=True)
+    assert len(audit.uncited_claim_sentences) == 1
+
+    pruned = prune_uncited_claim_sentences(audit.sanitized_report, audit.uncited_claim_sentences)
+    # Entire uncited sentence removed — zero dangling numeric/domain fragments left behind
+    assert "98.5%" not in pruned
+    assert "0.25" not in pruned
+    assert "1.00" not in pruned
+    assert "medium.com" not in pruned
+    # Adjacent cited sentence remains completely intact
+    assert "Verified roles and tasks are coordinated by CrewAI [^REF_1]." in pruned
+
+
+def test_audit_does_not_flag_low_coverage_abstention_meta_sentences():
+    """Honest coverage-score / zero-evidence abstention framing must not be falsely pruned."""
+    report = (
+        "## 1. Executive Summary\n\n"
+        "The coverage score is 0.25 out of 1.00, and the source provides no benchmark figures or empirical deployment results, "
+        "so there is no basis for concluding that CrewAI outperforms other frameworks. "
+        "CrewAI coordinates role-based agents with memory and tools [^REF_1].\n"
+    )
+    sources = [
+        SourceMetadata(
+            source_id="REF_1",
+            title="CrewAI Guide",
+            url="https://medium.com/crewai",
+            source_type="webpage",
+        )
+    ]
+
+    audit = audit_report_citations(report, sources, check_uncited=True)
+    assert audit.uncited_claim_sentences == []
+    assert audit.valid_citations_count == 1

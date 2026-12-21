@@ -14,7 +14,6 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any
-from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, Field
@@ -25,6 +24,45 @@ logger = logging.getLogger(__name__)
 
 # In-memory cache for link checks within session/process
 _LINK_CHECK_CACHE: dict[str, bool] = {}
+
+# Realistic browser headers prevent false-positive dead-link blocks on anti-bot hosts (e.g., Medium, IEEE, Cloudflare)
+_BROWSER_LINK_CHECK_HEADERS: dict[str, str] = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9,vi;q=0.8",
+}
+
+# HTTP responses indicating the host is alive but gating automated requests (paywall, Cloudflare, rate limit)
+_ALIVE_OR_BOT_GATED_STATUSES: frozenset[int] = frozenset({401, 403, 406, 429, 503})
+
+# Common abbreviations whose trailing period must NOT trigger a sentence split
+_ABBREV_RE = re.compile(
+    r"(?:\b(?:e\.g|i\.e|et\s+al|vs|dr|prof|mr|ms|mrs|fig|eq|sec|no|vol|pp|st|approx|etc|vd|tp)\.)",
+    re.IGNORECASE,
+)
+
+# Transparent coverage / zero-evidence abstention meta-statements instructed by synthesizer_v2
+_ABSTENTION_META_PATTERNS: tuple[str, ...] = (
+    "coverage score",
+    "độ phủ",
+    "reflector",
+    "no benchmark",
+    "no empirical",
+    "no basis for concluding",
+    "provides no ",
+    "does not provide ",
+    "offers only ",
+    "cannot be treated as cross-validated",
+    "chưa có dữ liệu",
+    "chưa có công trình",
+    "không có dữ liệu",
+    "không cung cấp",
+    "chưa tìm thấy",
+)
 
 
 class CitationAuditResult(BaseModel):
@@ -45,22 +83,57 @@ def extract_inline_citations(text: str) -> set[str]:
     return set(re.findall(r"\[\^(REF_[\w\-]+)\]", text))
 
 
+def _split_line_into_sentences(line: str) -> list[str]:
+    """
+    Split a single Markdown prose line into complete sentences without breaking on
+    decimal numbers (`0.25`, `1.00`), domains (`medium.com`), or common abbreviations (`e.g.`, `et al.`).
+    """
+    text = line.strip()
+    if not text:
+        return []
+
+    sentences: list[str] = []
+    start = 0
+    for match in re.finditer(r"([.!?])(?:\s+|$)", text):
+        end_idx = match.end(1)
+        candidate = text[start:end_idx]
+
+        # Do not split inside common abbreviations such as `e.g.`, `et al.`, `Fig.`
+        if match.group(1) == "." and _ABBREV_RE.search(candidate):
+            # Check if the abbreviation is right at the end of `candidate`
+            abbrev_match = list(_ABBREV_RE.finditer(candidate))
+            if abbrev_match and abbrev_match[-1].end() == len(candidate):
+                continue
+
+        sent = candidate.strip()
+        if sent:
+            sentences.append(sent)
+        start = match.end()
+
+    tail = text[start:].strip()
+    if tail:
+        sentences.append(tail)
+
+    return sentences
+
+
 def split_into_sentences(text: str) -> list[str]:
-    """Split text into sentences while respecting common abbreviations."""
-    # Remove markdown headers and list bullets at start of lines for sentence extraction
-    cleaned_lines = []
+    """Split text into sentences while respecting decimals, domains, and common abbreviations."""
+    sentences: list[str] = []
+    in_code_block = False
     for line in text.split("\n"):
         stripped = line.strip()
-        if not stripped:
+        if stripped.startswith("```"):
+            in_code_block = not in_code_block
             continue
-        if stripped.startswith("#") or stripped.startswith("```") or stripped.startswith("|"):
+        if in_code_block or not stripped:
             continue
-        cleaned_lines.append(stripped)
-
-    block = " ".join(cleaned_lines)
-    # Split by period, question mark, exclamation mark followed by space
-    raw_sentences = re.split(r"(?<=[.?!])\s+", block)
-    return [s.strip() for s in raw_sentences if len(s.strip()) > 15]
+        if stripped.startswith("#") or stripped.startswith("|"):
+            continue
+        for sent in _split_line_into_sentences(stripped):
+            if len(sent) > 15:
+                sentences.append(sent)
+    return sentences
 
 
 def verify_evidence_in_documents(
@@ -110,15 +183,15 @@ def verify_evidence_in_documents(
 async def check_single_link(
     url: str,
     client: httpx.AsyncClient | None = None,
-    timeout_seconds: float = 4.0,
+    timeout_seconds: float = 6.0,
 ) -> bool:
     """
     Check if a URL or DOI is live.
     Strategy:
     1. Check memory cache.
     2. Try HEAD request with redirects.
-    3. If HEAD fails or gives 403/404/405/429/method not allowed, fallback to GET (stream 1st chunk).
-    4. Accept 2xx and 3xx.
+    3. If HEAD fails or returns non-2xx/3xx, fallback to GET (stream 1st chunk).
+    4. Accept 2xx, 3xx, and bot/paywall/rate-limit gates (401, 403, 406, 429, 503) as reachable hosts.
     """
     if not url or not url.startswith("http"):
         return False
@@ -126,19 +199,12 @@ async def check_single_link(
     if url in _LINK_CHECK_CACHE:
         return _LINK_CHECK_CACHE[url]
 
-    # Quick domain check: skip known academic paywalls that block automated scrapers but are valid
-    parsed = urlparse(url)
-    hostname = parsed.hostname or ""
-    if any(valid_domain in hostname for valid_domain in ["doi.org", "arxiv.org", "semanticscholar.org", "github.com"]):
-        # Still attempt HEAD, but handle paywall blocks gracefully
-        pass
-
     close_client = False
     if client is None:
         client = httpx.AsyncClient(
             follow_redirects=True,
             timeout=timeout_seconds,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MowsisCitationGuard/1.0"},
+            headers=_BROWSER_LINK_CHECK_HEADERS,
         )
         close_client = True
 
@@ -154,8 +220,10 @@ async def check_single_link(
         # Fallback to streaming GET
         try:
             async with client.stream("GET", url) as get_resp:
-                is_ok = 200 <= get_resp.status_code < 400 or get_resp.status_code == 403
-                # 403 often means bot challenged (Cloudflare), but host exists and responded
+                is_ok = (
+                    200 <= get_resp.status_code < 400
+                    or get_resp.status_code in _ALIVE_OR_BOT_GATED_STATUSES
+                )
                 _LINK_CHECK_CACHE[url] = is_ok
                 return is_ok
         except (httpx.RequestError, httpx.HTTPStatusError):
@@ -169,14 +237,14 @@ async def check_single_link(
 
 async def verify_all_source_links(
     sources: list[SourceMetadata],
-    timeout_seconds: float = 4.0,
+    timeout_seconds: float = 6.0,
 ) -> dict[str, bool]:
     """Verify accessibility of all source URLs and DOIs."""
     results: dict[str, bool] = {}
     async with httpx.AsyncClient(
         follow_redirects=True,
         timeout=timeout_seconds,
-        headers={"User-Agent": "MowsisCitationGuard/1.0"},
+        headers=_BROWSER_LINK_CHECK_HEADERS,
     ) as client:
         for src in sources:
             # Uploaded PDFs have local paths, always considered valid
@@ -197,30 +265,72 @@ async def verify_all_source_links(
     return results
 
 
+def _normalize_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def prune_uncited_claim_sentences(
     report_markdown: str,
     uncited_sentences: list[str],
 ) -> str:
     """
-    Deterministically remove uncited factual claim sentences from a report
+    Deterministically remove full uncited factual claim sentences from a report
     when guardrail repair cannot ground them (Rule 1: No Citation, No Claim).
+
+    Uses full-sentence boundary splitting per Markdown line so decimals (`0.25`, `1.00`),
+    domains (`medium.com`), and abbreviations (`e.g.`, `et al.`) never cause a sentence
+    to be clipped mid-way.
     """
     if not report_markdown or not uncited_sentences:
         return report_markdown
 
-    cleaned = report_markdown
-    for snippet in uncited_sentences:
-        if not snippet:
-            continue
-        # Remove only the flagged sentence without crossing prior sentence boundaries
-        escaped_prefix = re.escape(snippet[:80])
-        cleaned = re.sub(
-            rf"[^.!?\n]*{escaped_prefix}[^.!?\n]*[.!?]?",
-            "",
-            cleaned,
-        )
+    targets = [_normalize_ws(s)[:120] for s in uncited_sentences if s and s.strip()]
+    if not targets:
+        return report_markdown
 
-    # Collapse extra blank lines / double spaces introduced by sentence removal
+    def _matches_target(sentence: str) -> bool:
+        norm = _normalize_ws(sentence)
+        if not norm:
+            return False
+        for t in targets:
+            if not t:
+                continue
+            prefix = t[:80]
+            if norm.startswith(prefix) or prefix in norm:
+                return True
+        return False
+
+    out_lines: list[str] = []
+    in_code_block = False
+
+    for line in report_markdown.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_code_block = not in_code_block
+            out_lines.append(line)
+            continue
+        if in_code_block or not stripped or stripped.startswith("#") or stripped.startswith("|"):
+            out_lines.append(line)
+            continue
+
+        # Preserve leading Markdown list bullet or blockquote prefix if any
+        prefix_match = re.match(r"^(\s*(?:[-*+]|\d+\.|>)\s+)(.*)$", line)
+        line_prefix = prefix_match.group(1) if prefix_match else ""
+        body_text = prefix_match.group(2) if prefix_match else line
+
+        sentences = _split_line_into_sentences(body_text)
+        if not sentences:
+            out_lines.append(line)
+            continue
+
+        kept = [s for s in sentences if not _matches_target(s)]
+        if len(kept) == len(sentences):
+            out_lines.append(line)
+        elif kept:
+            out_lines.append(f"{line_prefix}{' '.join(kept)}")
+        # If every sentence on the line was pruned, omit the line cleanly
+
+    cleaned = "\n".join(out_lines)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
@@ -286,9 +396,11 @@ def audit_report_citations(
         ]
         for sent in sentences:
             has_citation = bool(re.search(r"\[\^REF_[\w\-]+\]", sent))
-            has_factual_marker = any(k in sent.lower() for k in factual_indicators)
-            if has_factual_marker and not has_citation:
-                result.uncited_claim_sentences.append(sent[:120])
+            lowered = sent.lower()
+            has_factual_marker = any(k in lowered for k in factual_indicators)
+            is_abstention_meta = any(p in lowered for p in _ABSTENTION_META_PATTERNS)
+            if has_factual_marker and not has_citation and not is_abstention_meta:
+                result.uncited_claim_sentences.append(sent[:160])
 
     if hallucinated:
         result.is_valid = False
