@@ -194,6 +194,7 @@ class ResearchSessionRunner:
                 tokens_used=int(persisted.get("tokens_used") or 0),
                 loop_count=int(persisted.get("loop_count") or 0),
                 rewrite_count=int(persisted.get("rewrite_count") or 0),
+                elapsed_offset_seconds=float(persisted.get("active_seconds") or 0.0),
             ),
             created_at=str(persisted["created_at"]),
             updated_at=str(persisted["updated_at"]),
@@ -219,6 +220,15 @@ class ResearchSessionRunner:
                     rec.pending_interrupt = interrupt_val
         except Exception as exc:
             logger.warning("Could not hydrate checkpoint state for restored session %s: %s", session_id, exc)
+
+        if rec.budget is not None:
+            rec.budget.tokens_used = max(rec.budget.tokens_used, rec.tokens_used)
+            rec.budget.input_tokens = rec.input_tokens
+            rec.budget.output_tokens = rec.output_tokens
+            rec.budget.loop_count = rec.loop_count
+            rec.budget.rewrite_count = rec.rewrite_count
+            if rec.pending_interrupt is not None or rec.status.startswith("WAITING_"):
+                rec.budget.pause()
 
         self._sessions[session_id] = rec
         return rec
@@ -259,6 +269,7 @@ class ResearchSessionRunner:
                     loop_count=record.loop_count,
                     rewrite_count=record.rewrite_count,
                     tokens_used=record.tokens_used,
+                    active_seconds=record.budget.elapsed_seconds if record.budget is not None else 0.0,
                 )
             except Exception as exc:
                 logger.warning("Failed persisting session %s to DB: %s", record.session_id, exc)
@@ -514,6 +525,8 @@ class ResearchSessionRunner:
                 mapped_status, ws_event = INTERRUPT_TYPE_MAP.get(
                     int_type, (record.status, int_type or "WAITING_APPROVAL")
                 )
+                if record.budget is not None:
+                    record.budget.pause()  # waiting for the user must not consume the session timeout
                 record.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
                 await self._persist_session_snapshot(record, status_override=mapped_status)
                 if isinstance(values, dict):
@@ -743,6 +756,8 @@ class ResearchSessionRunner:
             rec.updated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
             if action == "cancel":
                 await self._persist_session_snapshot(rec)
+            elif rec.budget is not None:
+                rec.budget.resume()
 
             rec.task = asyncio.create_task(
                 self._run_graph_step(rec, Command(resume=resume_payload)),

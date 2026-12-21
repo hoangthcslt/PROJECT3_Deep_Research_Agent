@@ -5,7 +5,7 @@ Enforces hard budget limits per session (spec 00 & 02):
 - Token budget: <= 150,000 total tokens per session
 - Max loops: <= 3 reflector loops
 - Max rewrites: <= 2 HITL3 report rewrites
-- Timeout: <= 300 seconds elapsed wall-clock time
+- Timeout: <= 300 seconds of agent working time (paused while waiting at HITL checkpoints)
 Breaching any hard limit raises `BudgetExhaustedError` (session moves to FAILED).
 
 Also tracks soft per-session search / read caps (Q6 decision):
@@ -57,6 +57,11 @@ class BudgetExhaustedError(RuntimeError):
         self.limit = limit
 
 
+def _clock() -> float:
+    """Monotonic clock used for the session timeout (patched in tests to simulate waiting)."""
+    return time.monotonic()
+
+
 class SessionBudget(BaseModel):
     """Tracks and enforces resource limits for a single research session."""
 
@@ -72,7 +77,12 @@ class SessionBudget(BaseModel):
     output_tokens: int = 0
     loop_count: int = 0
     rewrite_count: int = 0
-    start_time: float = Field(default_factory=time.monotonic)
+    start_time: float = Field(default_factory=lambda: _clock())
+    # Timeout counts agent working time only: the clock is paused while a HITL checkpoint
+    # waits for the user, and `elapsed_offset_seconds` carries active time across restarts.
+    paused_at: float | None = None
+    paused_total_seconds: float = 0.0
+    elapsed_offset_seconds: float = 0.0
 
     # ── Soft Limits (Q6 decision) ──
     max_tavily_calls: int = Field(default_factory=lambda: settings.max_tavily_calls)
@@ -86,8 +96,24 @@ class SessionBudget(BaseModel):
 
     @property
     def elapsed_seconds(self) -> float:
-        """Elapsed wall-clock time in seconds since session budget started."""
-        return time.monotonic() - self.start_time
+        """Active (non-paused) seconds spent on this session, including time carried over after restore."""
+        now = self.paused_at if self.paused_at is not None else _clock()
+        return self.elapsed_offset_seconds + (now - self.start_time - self.paused_total_seconds)
+
+    @property
+    def is_paused(self) -> bool:
+        return self.paused_at is not None
+
+    def pause(self) -> None:
+        """Stop the timeout clock while the session waits for human input (HITL)."""
+        if self.paused_at is None:
+            self.paused_at = _clock()
+
+    def resume(self) -> None:
+        """Restart the timeout clock when the user resumes a HITL checkpoint."""
+        if self.paused_at is not None:
+            self.paused_total_seconds += _clock() - self.paused_at
+            self.paused_at = None
 
     @property
     def remaining_tokens(self) -> int:

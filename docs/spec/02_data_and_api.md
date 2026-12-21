@@ -3,7 +3,7 @@
 ## PostgreSQL
 - `users(user_id PK, email, full_name, avatar_url, created_at)`
 - `user_preferences(preference_id PK, user_id FK, negative_domains JSONB, disliked_patterns JSONB, preferred_types JSONB, min_citation_count)`
-- `research_sessions(session_id PK, user_id FK null, user_query, depth_level, year_from, year_to, status, loop_count, rewrite_count, tokens_used, created_at, updated_at)`
+- `research_sessions(session_id PK, user_id FK null, user_query, depth_level, year_from, year_to, status, loop_count, rewrite_count, tokens_used, active_seconds, created_at, updated_at)`
 - `sources(source_id PK, session_id FK, ref_id 'REF_X', title, url, doi, year, citation_count, tier 1-3, source_type paper|webpage|uploaded_pdf, approved bool)`
 - `source_feedback(feedback_id PK, user_id FK, source_id FK, reason, rule_json JSONB, created_at)`
 - `checkpoints`: do `PostgresSaver.setup()` tạo (thread_id = session_id)

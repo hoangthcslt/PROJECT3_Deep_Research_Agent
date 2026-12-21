@@ -135,6 +135,9 @@ backend\.venv\Scripts\python.exe scripts\check_env.py
 cd backend
 .\.venv\Scripts\alembic.exe upgrade head
 .\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
+# Chạy KHÔNG có --reload trên Windows: phải thêm --loop asyncio:SelectorEventLoop
+# (uvicorn >= 0.36 tạo ProactorEventLoop trước khi app.main kịp đặt policy -> psycopg async lỗi khi khởi động)
+# .\.venv\Scripts\uvicorn.exe app.main:app --port 8000 --loop asyncio:SelectorEventLoop
 
 # 4. Terminal 2: Khởi động Frontend
 cd frontend

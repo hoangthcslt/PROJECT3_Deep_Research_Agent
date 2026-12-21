@@ -58,6 +58,7 @@ class ResearchRepository:
         loop_count: int = 0,
         rewrite_count: int = 0,
         tokens_used: int = 0,
+        active_seconds: float = 0.0,
     ) -> None:
         """Insert or update a `research_sessions` record."""
         db = self._session_factory()
@@ -75,6 +76,7 @@ class ResearchRepository:
                     loop_count=loop_count,
                     rewrite_count=rewrite_count,
                     tokens_used=tokens_used,
+                    active_seconds=active_seconds,
                 )
                 db.add(row)
             else:
@@ -82,6 +84,7 @@ class ResearchRepository:
                 row.loop_count = loop_count
                 row.rewrite_count = rewrite_count
                 row.tokens_used = tokens_used
+                row.active_seconds = active_seconds
                 row.updated_at = datetime.now(UTC)
             db.commit()
         except Exception:
@@ -107,6 +110,7 @@ class ResearchRepository:
                 "loop_count": row.loop_count,
                 "rewrite_count": row.rewrite_count,
                 "tokens_used": row.tokens_used,
+                "active_seconds": float(row.active_seconds or 0.0),
                 "created_at": _format_dt(row.created_at),
                 "updated_at": _format_dt(row.updated_at),
             }

@@ -39,6 +39,7 @@ entity research_sessions {
   loop_count : int
   rewrite_count : int
   tokens_used : int
+  active_seconds : float
   created_at, updated_at : timestamp
 }
 entity sources {
