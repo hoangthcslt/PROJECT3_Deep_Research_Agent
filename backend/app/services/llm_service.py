@@ -37,6 +37,10 @@ from app.models.budget import SessionBudget
 
 logger = logging.getLogger(__name__)
 
+# Optional OpenAI request params that some models reject (dropped + remembered per model on 400).
+_OPENAI_OPTIONAL_PARAMS = ("temperature", "reasoning_effort")
+_OPENAI_UNSUPPORTED_PARAMS: dict[str, set[str]] = {}
+
 T = TypeVar("T")
 
 
@@ -199,7 +203,7 @@ class LLMService:
     def _is_openai_reasoning_model(model: str) -> bool:
         """gpt-5* / o-series reject a custom `temperature` and accept `reasoning_effort` instead."""
         name = model.lower().rsplit("/", 1)[-1]
-        return name.startswith(("gpt-5", "o1", "o3", "o4"))
+        return name.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
 
     def _openai_request(
         self,
@@ -214,10 +218,11 @@ class LLMService:
             messages.append({"role": "system", "content": system_instruction})
         messages.append({"role": "user", "content": prompt})
         req: dict[str, Any] = {"model": model, "messages": messages}
+        unsupported = _OPENAI_UNSUPPORTED_PARAMS.get(model, set())
         if self._is_openai_reasoning_model(model):
-            if settings.openai_reasoning_effort.strip():
+            if settings.openai_reasoning_effort.strip() and "reasoning_effort" not in unsupported:
                 req["reasoning_effort"] = settings.openai_reasoning_effort.strip()
-        else:
+        elif "temperature" not in unsupported:
             req["temperature"] = temperature
         if max_output_tokens:
             req["max_completion_tokens"] = max_output_tokens
@@ -251,6 +256,23 @@ class LLMService:
             int(getattr(usage, "completion_tokens", 0) or 0),
         )
 
+    async def _openai_call(self, fn: Any, kwargs: dict[str, Any]) -> Any:
+        """
+        Call OpenAI; if the model rejects an optional sampling parameter (e.g. a reasoning model
+        refusing `temperature`), drop it, remember that for the model, and retry once.
+        """
+        try:
+            return await asyncio.to_thread(fn, kwargs)
+        except openai.BadRequestError as exc:
+            message = str(exc)
+            dropped = [p for p in _OPENAI_OPTIONAL_PARAMS if p in kwargs and f"'{p}'" in message]
+            if not dropped:
+                raise
+            model = str(kwargs.get("model", ""))
+            _OPENAI_UNSUPPORTED_PARAMS.setdefault(model, set()).update(dropped)
+            logger.info("OpenAI model %s does not support %s; retrying without it", model, dropped)
+            return await asyncio.to_thread(fn, {k: v for k, v in kwargs.items() if k not in dropped})
+
     async def _openai_structured(
         self,
         prompt: str,
@@ -262,7 +284,7 @@ class LLMService:
         """Strict json_schema first; if the endpoint rejects the schema, fall back to JSON mode + Pydantic."""
         req = self._openai_request(target_model, prompt, system_instruction, temperature)
         try:
-            resp = await asyncio.to_thread(
+            resp = await self._openai_call(
                 self._call_openai_parse_sync, {**req, "response_format": response_schema}
             )
             in_tok, out_tok = self._openai_usage(resp)
@@ -285,7 +307,7 @@ class LLMService:
                 + schema_json
             )
             json_req = self._openai_request(target_model, prompt, json_system, temperature)
-            resp = await asyncio.to_thread(
+            resp = await self._openai_call(
                 self._call_openai_sync, {**json_req, "response_format": {"type": "json_object"}}
             )
             in_tok, out_tok = self._openai_usage(resp)
@@ -346,7 +368,7 @@ class LLMService:
 
         if active_provider == "openai":
             req = self._openai_request(target_model, prompt, system_instruction, temperature, max_output_tokens)
-            o_resp = await asyncio.to_thread(self._call_openai_sync, req)
+            o_resp = await self._openai_call(self._call_openai_sync, req)
             in_tokens, out_tokens = self._openai_usage(o_resp)
             if budget is not None:
                 budget.record_tokens(in_tokens, out_tokens)

@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     # OpenAI (optional third provider; any OpenAI-compatible endpoint via OPENAI_BASE_URL)
     openai_api_key: str = ""
     openai_base_url: str = ""
-    openai_model: str = "gpt-5-mini"
+    openai_model: str = "gpt-6-luna"
     # Only sent to reasoning models (gpt-5*, o*): "minimal" | "low" | "medium" | "high"
     openai_reasoning_effort: str = "low"
     embedding_provider: str = "gemini"  # "gemini" | "openai"

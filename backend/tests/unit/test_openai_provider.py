@@ -170,3 +170,34 @@ async def test_openai_embeddings_request_768_dimensions(monkeypatch: pytest.Monk
     assert len(query) == 768
     assert calls[0]["model"] == "text-embedding-3-small"
     assert calls[0]["dimensions"] == 768
+
+
+@pytest.mark.asyncio
+async def test_unsupported_temperature_is_dropped_and_remembered() -> None:
+    import importlib
+
+    llm_module = importlib.import_module("app.services.llm_service")
+
+    llm_module._OPENAI_UNSUPPORTED_PARAMS.pop("future-reasoner", None)
+    fake = _FakeOpenAI()
+    original_parse = fake.completions.parse
+
+    def _parse(**kwargs: Any) -> SimpleNamespace:
+        if "temperature" in kwargs:
+            fake.completions.parse_calls.append(kwargs)
+            raise _bad_request("Unsupported value: 'temperature' does not support 0.0 with this model.")
+        return original_parse(**kwargs)
+
+    fake.completions.parse = _parse  # type: ignore[method-assign]
+    service = LLMService(model="future-reasoner", openai_client=fake)  # type: ignore[arg-type]
+
+    first = await service.generate_structured("Extract", response_schema=_Answer)
+    assert first.data.score == 9
+    assert not fake.completions.create_calls  # no JSON-mode fallback needed
+    calls_after_first = len(fake.completions.parse_calls)
+
+    await service.generate_structured("Extract again", response_schema=_Answer)
+    # Second call goes straight through without temperature (remembered per model).
+    assert "temperature" not in fake.completions.parse_calls[-1]
+    assert len(fake.completions.parse_calls) == calls_after_first + 1
+    llm_module._OPENAI_UNSUPPORTED_PARAMS.pop("future-reasoner", None)
