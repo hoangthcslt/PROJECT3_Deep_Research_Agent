@@ -1,4 +1,10 @@
 /* Base root reset — Single Light Theme powered by design tokens */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 html,
 body,
 #root {
@@ -11,6 +17,12 @@ body,
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--text-base);
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
 }

@@ -112,8 +112,8 @@ def test_e2e_happy_path_full_workflow(page: Page, e2e_servers: E2EServers) -> No
     expect(page.locator("article.markdown-body h1")).to_contain_text("Multi-Agent")
     expect(page.locator(".report-toc a.toc-item")).to_have_count(6)  # H1 + 5 sections
 
-    # Interactive citation pill opens popover with metadata/DOI
-    ref1_pill = page.locator("article.markdown-body button.citation-pill", has_text="[REF_1]").first
+    # Interactive citation pill (superscript chip) opens source inspector with metadata/DOI
+    ref1_pill = page.locator("article.markdown-body button.citation-pill[data-ref-id='REF_1']").first
     expect(ref1_pill).to_be_visible()
     ref1_pill.click()
 
@@ -124,9 +124,10 @@ def test_e2e_happy_path_full_workflow(page: Page, e2e_servers: E2EServers) -> No
     popover.get_by_role("button", name="Đóng popover trích dẫn").click()
     expect(popover).to_be_hidden()
 
-    # Verify .md, .pdf, .bib downloads
+    # Verify .md, .pdf, .bib downloads via Export dropdown
     with page.expect_download() as md_dl_info:
-        page.get_by_role("button", name="Markdown (.md)").click()
+        page.get_by_role("button", name="Xuất", exact=True).click()
+        page.get_by_role("menuitem", name="Markdown (.md)").click()
     md_dl = md_dl_info.value
     assert md_dl.suggested_filename.endswith(".md")
     md_path = md_dl.path()
@@ -135,7 +136,8 @@ def test_e2e_happy_path_full_workflow(page: Page, e2e_servers: E2EServers) -> No
     assert "LangGraph" in md_text and "[^REF_1]" in md_text
 
     with page.expect_download() as pdf_dl_info:
-        page.get_by_role("button", name="PDF (.pdf)").click()
+        page.get_by_role("button", name="Xuất", exact=True).click()
+        page.get_by_role("menuitem", name="PDF (.pdf)").click()
     pdf_dl = pdf_dl_info.value
     assert pdf_dl.suggested_filename.endswith(".pdf")
     pdf_path = pdf_dl.path()
@@ -144,7 +146,8 @@ def test_e2e_happy_path_full_workflow(page: Page, e2e_servers: E2EServers) -> No
     assert pdf_bytes.startswith(b"%PDF-") and len(pdf_bytes) > 500
 
     with page.expect_download() as bib_dl_info:
-        page.get_by_role("button", name="BibTeX (.bib)").click()
+        page.get_by_role("button", name="Xuất", exact=True).click()
+        page.get_by_role("menuitem", name="BibTeX (.bib)").click()
     bib_dl = bib_dl_info.value
     assert bib_dl.suggested_filename.endswith(".bib")
     bib_path = bib_dl.path()
@@ -179,7 +182,7 @@ def test_e2e_cancel_flows_at_hitl1_and_hitl2(page: Page, e2e_servers: E2EServers
     )
     hitl1 = page.get_by_role("dialog", name="Phê duyệt kế hoạch nghiên cứu")
     expect(hitl1).to_be_visible()
-    hitl1.get_by_role("button", name="Hủy", exact=True).click()
+    hitl1.get_by_role("button", name="Hủy phiên", exact=True).click()
     expect(hitl1).to_be_hidden()
 
     expect(page.locator(".status-pill")).to_have_attribute("data-status", "CANCELLED")
