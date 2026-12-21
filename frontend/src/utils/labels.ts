@@ -71,6 +71,7 @@ export const GRAPH_NODE_NAME_LABELS: Record<string, string> = {
   source_curation: "Chọn nguồn",
   reader: "Đọc tài liệu",
   extractor: "Bóc tách bằng chứng",
+  kg_builder: "Xây dựng đồ thị tri thức",
   reflector: "Phản tư & chấm độ phủ",
   synthesizer: "Tổng hợp báo cáo",
   report_review: "Duyệt báo cáo",

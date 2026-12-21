@@ -92,10 +92,20 @@ def _capture_flow_for_viewport(
     context.set_default_timeout(20_000)
     page: Page = context.new_page()
     try:
-        # 1. Research Input (Screen 1)
+        # 1. Research Input (Screen 1 — default closed + expanded Advanced Options)
         page.goto(frontend_url, wait_until="networkidle")
         page.wait_for_timeout(300)
         page.screenshot(path=str(vp_dir / "01_input.png"), full_page=True)
+
+        adv_btn = page.get_by_role("button", name=re.compile("Tùy chọn nâng cao"))
+        if adv_btn.count() > 0:
+            adv_btn.click()
+            page.wait_for_timeout(200)
+            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            page.wait_for_timeout(150)
+            page.screenshot(path=str(vp_dir / "01b_input_advanced.png"), full_page=False)
+            page.evaluate("window.scrollTo(0, 0)")
+            adv_btn.click()
 
         # Fill topic & start session
         topic = "So sánh kiến trúc LangGraph, CrewAI và AutoGen trong hệ thống Multi-Agent"

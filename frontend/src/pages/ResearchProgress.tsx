@@ -5,16 +5,19 @@
  * UC-12 (HITL 2 Source Curation), and UC-14 (HITL 3 Report Review & Rewrite).
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  AlertCircle,
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Cpu,
+  CircleDot,
+  Clock,
   FileText,
   GitCompare,
   History,
@@ -25,24 +28,28 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  XCircle,
+  UserCheck,
 } from "lucide-react";
+import { Badge, Button, Icon, Panel, Stepper } from "../components/ui";
 import { useResearchWebSocket } from "../hooks/useResearchWebSocket";
 import { api } from "../services/api";
 import type {
   DraftHistoryEntry,
+  LogEntry,
   ReportLanguage,
-  ResearchGoal,
-  ResearchStep,
   ResearchSubQuestion,
   RewriteMode,
 } from "../types/research";
-
-const RESEARCH_GOAL_LABELS: Record<ResearchGoal, string> = {
-  overview: "Nhập môn & Tổng quan",
-  technical: "So sánh Kỹ thuật",
-  critical: "Phản biện & Khoảng trống",
-};
+import {
+  extractDomain,
+  formatTime24,
+  getSessionStatusMeta,
+  getSourceTypeLabel,
+  getTierMeta,
+  PIPELINE_STEPS,
+  RESEARCH_GOAL_LABELS,
+  STEP_LABELS,
+} from "../utils/labels";
 
 interface DiffLine {
   kind: "same" | "add" | "del";
@@ -107,26 +114,10 @@ function detectClientLang(text: string): ReportLanguage {
   return /[ăâđêôơưàáạảãèéẹẻẽìíịỉĩòóọỏõùúụủũỳýỵỷỹ]/i.test(text) ? "vi" : "en";
 }
 
-const STEP_LABELS: Record<ResearchStep, string> = {
-  idle: "Khởi tạo",
-  planning: "Lập kế hoạch",
-  searching: "Tìm nguồn",
-  reading: "Đọc tài liệu",
-  extracting: "Bóc tách",
-  reflecting: "Phản tư",
-  synthesizing: "Tổng hợp",
-  done: "Hoàn tất",
-  error: "Dừng / Lỗi",
-};
-
-const PIPELINE_STEPS: ResearchStep[] = [
-  "planning",
-  "searching",
-  "reading",
-  "extracting",
-  "reflecting",
-  "synthesizing",
-];
+const STEPPER_ITEMS = PIPELINE_STEPS.map((id) => ({
+  id,
+  label: STEP_LABELS[id],
+}));
 
 const REPORT_SECTION_OPTIONS = [
   "1. Tóm tắt Điều hành",
@@ -134,6 +125,25 @@ const REPORT_SECTION_OPTIONS = [
   "3. Phân tích Chuyên sâu & Ma trận So sánh",
   "4. Hạn chế & Thảo luận mở",
 ];
+
+function loadSavedApprovedIds(sessionId: string | undefined): string[] {
+  if (!sessionId || typeof window === "undefined") return [];
+  try {
+    const raw = window.sessionStorage.getItem(`mowsis:approved-sources:${sessionId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function classifyLogEntry(log: LogEntry): "hitl" | "error" | "warning" | "normal" {
+  if (log.type === "error") return "error";
+  if (log.message.includes("Cần bạn")) return "hitl";
+  if (log.type === "warning") return "warning";
+  return "normal";
+}
 
 export default function ResearchProgress() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -144,7 +154,6 @@ export default function ResearchProgress() {
     status,
     researchQuestion,
     currentStep,
-    progress,
     tokensUsed,
     tokenBudget,
     loopCount,
@@ -159,12 +168,17 @@ export default function ResearchProgress() {
     refreshStatus,
   } = useResearchWebSocket(sessionId ?? null);
 
+  const feedScrollRef = useRef<HTMLDivElement | null>(null);
+
   // ── HITL 1 state: editable plan & optional 1-shot replan ──
   const [editablePlan, setEditablePlan] = useState<ResearchSubQuestion[]>([]);
   const [showReplanBox, setShowReplanBox] = useState(false);
   const [replanFeedback, setReplanFeedback] = useState("");
-  // ── HITL 2 state: selected source IDs ──
+  // ── HITL 2 state: selected source IDs & persisted approved IDs for Screen 2 source panel ──
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
+  const [approvedSourceIds, setApprovedSourceIds] = useState<string[]>(() =>
+    loadSavedApprovedIds(sessionId)
+  );
   // ── HITL 3 state: rewrite feedback, sections, mode, version rollback, diff & bilingual ──
   const [showRewriteBox, setShowRewriteBox] = useState(false);
   const [rewriteFeedback, setRewriteFeedback] = useState("");
@@ -205,7 +219,37 @@ export default function ResearchProgress() {
     }
   }, [pendingInterrupt, pendingInterrupt?.rewrite_count]);
 
+  // Auto-scroll activity timeline to latest event
+  useEffect(() => {
+    const el = feedScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [logs.length]);
+
   const tokenPercent = Math.min(100, Math.round((tokensUsed / Math.max(1, tokenBudget)) * 100));
+  const tokenLevelClass = tokenPercent > 90 ? "is-danger" : tokenPercent > 70 ? "is-warn" : "";
+
+  const approvedSet = useMemo(() => {
+    const next = new Set(approvedSourceIds);
+    for (const s of sources) {
+      if (s.approved) next.add(s.source_id);
+    }
+    return next;
+  }, [approvedSourceIds, sources]);
+
+  const orderedSources = useMemo(() => {
+    return [...sources].sort((a, b) => {
+      const aSelected = approvedSet.has(a.source_id) ? 0 : 1;
+      const bSelected = approvedSet.has(b.source_id) ? 0 : 1;
+      return aSelected - bSelected;
+    });
+  }, [sources, approvedSet]);
+
+  const approvedVisibleCount = useMemo(
+    () => sources.filter((s) => approvedSet.has(s.source_id)).length,
+    [sources, approvedSet]
+  );
 
   // ── HITL 1 Handlers ──
   const handlePlanResume = async (mode: "approve" | "modify" | "replan" | "cancel") => {
@@ -292,6 +336,17 @@ export default function ResearchProgress() {
         action: mode,
         approved_source_ids: mode === "approve" ? selectedSourceIds : undefined,
       });
+      if (mode === "approve") {
+        setApprovedSourceIds(selectedSourceIds);
+        try {
+          window.sessionStorage.setItem(
+            `mowsis:approved-sources:${sessionId}`,
+            JSON.stringify(selectedSourceIds)
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
       clearInterrupt(activeInterrupt);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Xác nhận nguồn thất bại.");
@@ -419,163 +474,246 @@ export default function ResearchProgress() {
   };
 
   const isTerminal = status === "COMPLETED" || status === "FAILED" || status === "CANCELLED";
+  const statusMeta = getSessionStatusMeta(status);
+  const isReadingPhase =
+    status === "READING" || status === "EXTRACTING" || status === "REFLECTING";
+  const sourcesSubtitle =
+    approvedVisibleCount > 0
+      ? `${approvedVisibleCount} đã chọn đọc, ${sources.length} ứng viên`
+      : sources.length > 0
+        ? `${sources.length} ứng viên`
+        : "Đang chờ kết quả";
 
   return (
-    <div className="research-progress-page">
-      {/* Header */}
-      <header className="progress-header">
-        <div className="progress-title">
-          <span className={`status-dot ${isConnected ? "connected" : "disconnected"}`} />
-          <div>
-            <h2>{researchQuestion || "Đang khảo sát tài liệu khoa học..."}</h2>
-            <div className="status-meta-row">
-              <span className={`status-pill status-${status.toLowerCase()}`}>{status}</span>
-              <span className="meta-chip">Vòng lặp: {loopCount}/3</span>
-              <span className="meta-chip">Viết lại: {rewriteCount}/{maxRewrites}</span>
+    <div className="mws-progress-page">
+      {/* Compact Header + Slim Token Budget + 6-Step Stepper */}
+      <header className="mws-progress-head">
+        <div className="mws-progress-head-top">
+          <div className="mws-progress-title-block">
+            <h1 className="mws-progress-title">
+              {researchQuestion || "Đang khảo sát tài liệu khoa học"}
+            </h1>
+            <div className="status-meta-row mws-progress-meta-row">
+              <Badge
+                tone={statusMeta.tone}
+                pill
+                dot
+                pulsing={Boolean(statusMeta.isRunning)}
+                className="status-pill"
+                data-status={status}
+              >
+                {statusMeta.label}
+              </Badge>
+              <Badge tone="neutral" pill>
+                Vòng lặp {loopCount}/3
+              </Badge>
+              <Badge tone="neutral" pill>
+                Viết lại {rewriteCount}/{maxRewrites}
+              </Badge>
               {coverageScore > 0 && (
-                <span className="meta-chip">Độ phủ: {(coverageScore * 100).toFixed(0)}%</span>
+                <Badge tone="neutral" pill>
+                  Độ phủ: {Math.round(coverageScore * 100)}%
+                </Badge>
+              )}
+              {!isConnected && !isTerminal && (
+                <Badge tone="warning" pill>
+                  Đang kết nối lại…
+                </Badge>
               )}
             </div>
           </div>
+
+          <div className="header-actions mws-progress-actions">
+            {status === "COMPLETED" && sessionId && (
+              <>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Icon icon={FileText} size={14} />}
+                  onClick={() => navigate(`/report/${sessionId}`)}
+                >
+                  Xem báo cáo
+                </Button>
+                <Link
+                  to={`/graph/${sessionId}`}
+                  className="mws-btn mws-btn--secondary mws-btn--sm"
+                >
+                  <Icon icon={Network} size={14} />
+                  Đồ thị tri thức
+                </Link>
+              </>
+            )}
+            {!isTerminal && (
+              <Button
+                variant="danger-ghost"
+                size="sm"
+                onClick={handleCancelSession}
+                disabled={isSubmitting}
+              >
+                Hủy phiên
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="header-actions">
-          {status === "COMPLETED" && sessionId && (
-            <>
-              <button
-                className="btn-primary-sm"
-                onClick={() => navigate(`/report/${sessionId}`)}
-              >
-                <FileText size={15} /> Xem báo cáo
-              </button>
-              <Link to={`/graph/${sessionId}`} className="btn-secondary-sm">
-                <Network size={15} /> Đồ thị tri thức
-              </Link>
-            </>
-          )}
-          {!isTerminal && (
-            <button
-              className="btn-danger-sm"
-              onClick={handleCancelSession}
-              disabled={isSubmitting}
-            >
-              <XCircle size={15} /> Hủy phiên
-            </button>
-          )}
+        {/* Slim Token Budget Strip */}
+        <div className="budget-panel mws-budget-strip" aria-label="Ngân sách token">
+          <span className="mws-budget-label">Ngân sách token</span>
+          <div className="mws-budget-track" role="progressbar" aria-valuenow={tokenPercent} aria-valuemin={0} aria-valuemax={100}>
+            <div
+              className={`mws-budget-fill ${tokenLevelClass}`}
+              style={{ width: `${tokenPercent}%` }}
+            />
+          </div>
+          <span className={`mws-budget-value ${tokenLevelClass}`}>
+            {tokensUsed.toLocaleString("en-US")} / {tokenBudget.toLocaleString("en-US")} tokens
+          </span>
         </div>
+
+        {/* Primary 6-Step Horizontal Stepper */}
+        <Stepper
+          steps={STEPPER_ITEMS}
+          activeStepId={currentStep}
+          isComplete={status === "COMPLETED"}
+          isError={status === "FAILED" || status === "CANCELLED"}
+        />
       </header>
 
-      {/* Token Budget Bar */}
-      <div className="budget-panel">
-        <div className="budget-header">
-          <span>
-            <Cpu size={14} /> Ngân sách Token phiên
-          </span>
-          <span>
-            {tokensUsed.toLocaleString()} / {tokenBudget.toLocaleString()} tokens ({tokenPercent}%)
-          </span>
-        </div>
-        <div className="budget-bar-track">
-          <div
-            className={`budget-bar-fill ${tokenPercent >= 85 ? "danger" : tokenPercent >= 60 ? "warn" : ""}`}
-            style={{ width: `${tokenPercent}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Pipeline Stepper */}
-      <div className="pipeline-stepper">
-        {PIPELINE_STEPS.map((step, i) => {
-          const stepIndex =
-            currentStep === "done"
-              ? PIPELINE_STEPS.length
-              : PIPELINE_STEPS.indexOf(currentStep);
-          const isActive = step === currentStep;
-          const isCompleted = i < stepIndex;
-
-          return (
-            <div
-              key={step}
-              className={`step ${isActive ? "active" : ""} ${isCompleted ? "completed" : ""}`}
-            >
-              <div className="step-indicator">{isCompleted ? "✔" : i + 1}</div>
-              <span className="step-label">{STEP_LABELS[step]}</span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Overall Progress Bar */}
-      <div className="progress-bar-container">
-        <div className="progress-bar" style={{ width: `${progress}%` }} />
-        <span className="progress-text">{progress}%</span>
-      </div>
-
-      {/* Error / Terminal Banner */}
+      {/* Terminal Error / Cancelled Banner */}
       {(errorMessage || status === "FAILED" || status === "CANCELLED") && (
-        <div className="error-message">
-          <AlertTriangle size={16} />{" "}
-          {errorMessage || (status === "CANCELLED" ? "Phiên đã bị hủy bởi người dùng." : "Phiên thất bại.")}
+        <div className="error-message mws-error-banner" role="alert">
+          <Icon icon={AlertTriangle} size={16} />
+          <span>
+            {errorMessage ||
+              (status === "CANCELLED" ? "Phiên đã bị hủy bởi người dùng." : "Phiên thất bại.")}
+          </span>
         </div>
       )}
 
+      {/* Completed Banner */}
       {status === "COMPLETED" && sessionId && (
-        <div className="success-banner">
-          <CheckCircle2 size={18} />
-          <span>Khảo sát đã hoàn tất và qua kiểm định trích dẫn!</span>
-          <button className="btn-primary-sm" onClick={() => navigate(`/report/${sessionId}`)}>
-            Mở báo cáo chi tiết →
-          </button>
+        <div className="success-banner mws-success-strip">
+          <span className="mws-success-strip-left">
+            <Icon icon={CheckCircle2} size={16} />
+            <span>Khảo sát đã hoàn tất và đã qua kiểm định trích dẫn.</span>
+          </span>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => navigate(`/report/${sessionId}`)}
+          >
+            Mở báo cáo chi tiết
+          </Button>
         </div>
       )}
 
-      {/* Main Content: Live Feed + Discovered Sources */}
-      <div className="progress-content">
-        <div className="activity-feed">
-          <h3>📝 Nhật ký thời gian thực</h3>
-          <div className="feed-scroll">
+      {/* Viewport-Filling 2-Column Workspace: Timeline Log + Compact Sources */}
+      <div className="mws-progress-grid">
+        <Panel title="Nhật ký" flush className="mws-progress-panel">
+          <div className="mws-timeline-scroll" ref={feedScrollRef}>
             {logs.length === 0 ? (
-              <p className="placeholder-text">Đang chờ sự kiện từ LangGraph...</p>
+              <div className="mws-empty-state">
+                <Icon icon={Clock} size={20} />
+                <p>Đang khởi tạo phiên và chờ sự kiện thời gian thực từ hệ thống…</p>
+              </div>
             ) : (
-              logs.map((log, i) => (
-                <div key={log.eventId ? `evt-${log.eventId}` : `local-${i}`} className={`log-entry log-${log.type}`}>
-                  <span className="log-time">
-                    {new Date(log.timestamp).toLocaleTimeString()}
-                  </span>
-                  <span className="log-message">{log.message}</span>
-                </div>
-              ))
+              <ol className="mws-timeline">
+                {logs.map((log, i) => {
+                  const kind = classifyLogEntry(log);
+                  const markerIcon =
+                    kind === "hitl"
+                      ? UserCheck
+                      : kind === "error"
+                        ? AlertCircle
+                        : kind === "warning"
+                          ? AlertTriangle
+                          : CircleDot;
+                  return (
+                    <li
+                      key={log.eventId ? `evt-${log.eventId}` : `local-${i}`}
+                      className={`mws-timeline-item is-${kind}`}
+                    >
+                      <span className="mws-timeline-time">{formatTime24(log.timestamp)}</span>
+                      <span className="mws-timeline-marker-col" aria-hidden="true">
+                        <span className="mws-timeline-icon">
+                          <Icon icon={markerIcon} size={13} />
+                        </span>
+                      </span>
+                      <span className="mws-timeline-msg">{log.message}</span>
+                    </li>
+                  );
+                })}
+              </ol>
             )}
           </div>
-        </div>
+        </Panel>
 
-        <div className="sources-panel">
-          <h3>📚 Nguồn tài liệu ({sources.length})</h3>
-          <div className="sources-scroll">
+        <Panel
+          title="Nguồn tài liệu"
+          subtitle={sourcesSubtitle}
+          flush
+          className="mws-progress-panel"
+        >
+          <div className="mws-sources-scroll">
             {sources.length === 0 ? (
-              <p className="placeholder-text">
-                Các bài báo học thuật và trang web sẽ xuất hiện sau bước tìm kiếm...
-              </p>
-            ) : (
-              sources.map((src) => {
-                const tier = src.tier ?? src.credibility_tier ?? 2;
-                return (
-                  <div key={src.source_id} className="source-card-mini">
-                    <div className="source-card-top">
-                      <span className="ref-badge">{src.source_id}</span>
-                      <span className={`tier-badge tier-${tier}`}>Tier {tier}</span>
-                      {src.year && <span className="meta-muted">{src.year}</span>}
-                      {typeof src.citation_count === "number" && (
-                        <span className="meta-muted">{src.citation_count} trích dẫn</span>
-                      )}
+              status === "SEARCHING" ? (
+                <div className="mws-skeleton-list" aria-label="Đang tìm nguồn tài liệu">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div key={idx} className="mws-skeleton-row">
+                      <div className="mws-skeleton-line" />
+                      <div className="mws-skeleton-line mws-skeleton-line--short" />
                     </div>
-                    <div className="source-card-title">{src.title}</div>
-                  </div>
-                );
-              })
+                  ))}
+                </div>
+              ) : (
+                <div className="mws-empty-state">
+                  <Icon icon={BookOpen} size={20} />
+                  <p>
+                    Danh sách bài báo học thuật và trang web ứng viên sẽ xuất hiện ngay sau bước tìm
+                    nguồn.
+                  </p>
+                </div>
+              )
+            ) : (
+              <ul className="mws-source-list">
+                {orderedSources.map((src) => {
+                  const isSelected = approvedSet.has(src.source_id);
+                  const tierMeta = getTierMeta(src.tier ?? src.credibility_tier ?? 2);
+                  const domain = extractDomain(src.url);
+                  const subParts = [
+                    domain || getSourceTypeLabel(src.source_type),
+                    domain ? getSourceTypeLabel(src.source_type) : null,
+                    src.year ? String(src.year) : null,
+                  ].filter(Boolean);
+
+                  return (
+                    <li
+                      key={src.source_id}
+                      className={`mws-source-row ${isSelected ? "is-selected" : ""}`}
+                    >
+                      <span className="mws-source-ref">{src.source_id}</span>
+                      <div className="mws-source-main">
+                        <span className="mws-source-title" title={src.title}>
+                          {src.title}
+                        </span>
+                        <span className="mws-source-sub">{subParts.join(" · ")}</span>
+                      </div>
+                      {isSelected ? (
+                        <Badge tone="accent" title={tierMeta.tooltip}>
+                          {isReadingPhase ? "Đang đọc" : "Đã chọn đọc"}
+                        </Badge>
+                      ) : (
+                        <Badge tone={tierMeta.tone} title={tierMeta.tooltip}>
+                          {tierMeta.label}
+                        </Badge>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
-        </div>
+        </Panel>
       </div>
 
       {/* ═══════════════════════════════════════════════

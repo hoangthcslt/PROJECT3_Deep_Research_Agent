@@ -43,16 +43,17 @@ def test_e2e_happy_path_full_workflow(page: Page, e2e_servers: E2EServers) -> No
 
     # ── Screen 1: Validation & Start ──
     page.goto(e2e_servers.frontend_url, wait_until="domcontentloaded")
-    expect(page.get_by_role("heading", name="Mowsis Deep Research Agent")).to_be_visible()
+    expect(page.get_by_role("heading", name="Nghiên cứu mới")).to_be_visible()
 
     # Empty submit triggers inline validation error
     page.get_by_role("button", name="Bắt đầu nghiên cứu").click()
     expect(page.locator(".error-message")).to_contain_text("không được để trống")
 
-    # Fill valid research parameters
+    # Fill valid research parameters (year range lives inside collapsible Advanced Options)
     topic = "So sánh kiến trúc LangGraph, CrewAI và AutoGen trong hệ thống Multi-Agent"
     page.locator("#research-question").fill(topic)
     page.get_by_role("button", name=re.compile("Standard")).click()
+    page.get_by_role("button", name=re.compile("Tùy chọn nâng cao")).click()
     page.get_by_label("Từ năm").fill("2023")
     page.get_by_label("Đến năm").fill("2026")
     page.get_by_role("button", name="Bắt đầu nghiên cứu").click()
@@ -98,7 +99,8 @@ def test_e2e_happy_path_full_workflow(page: Page, e2e_servers: E2EServers) -> No
     expect(hitl3).to_be_hidden()
 
     # Verify terminal COMPLETED state & budget/coverage telemetry
-    expect(page.locator(".status-pill")).to_have_text("COMPLETED")
+    expect(page.locator(".status-pill")).to_have_attribute("data-status", "COMPLETED")
+    expect(page.locator(".status-pill")).to_have_text("Hoàn tất")
     expect(page.locator(".success-banner")).to_be_visible()
     expect(page.locator(".budget-panel")).to_contain_text(re.compile(r"[1-9][\d,]* / 150,000 tokens"))
     expect(page.locator(".status-meta-row")).to_contain_text("Độ phủ: 88%")
@@ -180,7 +182,8 @@ def test_e2e_cancel_flows_at_hitl1_and_hitl2(page: Page, e2e_servers: E2EServers
     hitl1.get_by_role("button", name="Hủy", exact=True).click()
     expect(hitl1).to_be_hidden()
 
-    expect(page.locator(".status-pill")).to_have_text("CANCELLED")
+    expect(page.locator(".status-pill")).to_have_attribute("data-status", "CANCELLED")
+    expect(page.locator(".status-pill")).to_have_text("Đã hủy")
     expect(page.locator(".error-message")).to_contain_text("Phiên đã bị hủy bởi người dùng.")
     expect(page.locator(".header-actions button", has_text="Hủy phiên")).to_have_count(0)
 
@@ -203,7 +206,8 @@ def test_e2e_cancel_flows_at_hitl1_and_hitl2(page: Page, e2e_servers: E2EServers
     hitl2_b.get_by_role("button", name="Hủy phiên").click()
     expect(hitl2_b).to_be_hidden()
 
-    expect(page.locator(".status-pill")).to_have_text("CANCELLED")
+    expect(page.locator(".status-pill")).to_have_attribute("data-status", "CANCELLED")
+    expect(page.locator(".status-pill")).to_have_text("Đã hủy")
     expect(page.locator(".error-message")).to_contain_text("Phiên đã bị hủy bởi người dùng.")
 
     status_resp2 = httpx.get(f"{e2e_servers.backend_url}/api/v1/research/{sid2}", timeout=5.0)
@@ -266,7 +270,8 @@ def test_e2e_rewrite_flow_and_max_limit(page: Page, e2e_servers: E2EServers) -> 
     # Approve final revised report
     hitl3.get_by_role("button", name=re.compile("Phê duyệt & Xuất bản")).click()
     expect(hitl3).to_be_hidden()
-    expect(page.locator(".status-pill")).to_have_text("COMPLETED")
+    expect(page.locator(".status-pill")).to_have_attribute("data-status", "COMPLETED")
+    expect(page.locator(".status-pill")).to_have_text("Hoàn tất")
 
     # Verify revised report persisted and displayed on Screen 3
     page.get_by_role("button", name=re.compile("Mở báo cáo chi tiết")).click()
@@ -288,7 +293,8 @@ def test_e2e_reload_recovers_pending_hitl_state(page: Page, e2e_servers: E2EServ
     expect(hitl1).to_be_visible()
 
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator(".status-pill")).to_have_text("WAITING_PLAN_APPROVAL")
+    expect(page.locator(".status-pill")).to_have_attribute("data-status", "WAITING_PLAN_APPROVAL")
+    expect(page.locator(".status-pill")).to_have_text("Chờ duyệt kế hoạch")
     expect(page.get_by_role("dialog", name="Phê duyệt kế hoạch nghiên cứu")).to_be_visible()
 
 
@@ -365,7 +371,8 @@ def test_e2e_v1_1_hitl1_replan_hitl3_audit_diff_and_bilingual(
     # Approve the translated English version -> publishes English report on Screen 3
     hitl3.get_by_role("button", name=re.compile("Phê duyệt & Xuất bản")).click()
     expect(hitl3).to_be_hidden()
-    expect(page.locator(".status-pill")).to_have_text("COMPLETED")
+    expect(page.locator(".status-pill")).to_have_attribute("data-status", "COMPLETED")
+    expect(page.locator(".status-pill")).to_have_text("Hoàn tất")
 
     page.get_by_role("button", name=re.compile("Mở báo cáo chi tiết")).click()
     page.wait_for_url(f"**/report/{session_id}")

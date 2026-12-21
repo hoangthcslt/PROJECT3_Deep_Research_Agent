@@ -640,6 +640,16 @@
     gap: var(--sp-3);
   }
 
+  .mws-step {
+    min-width: 0;
+    padding: 0 2px;
+  }
+
+  .mws-step-label {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
   .mws-segmented:not(.mws-segmented--compact) {
     grid-auto-flow: row;
     grid-template-columns: 1fr;

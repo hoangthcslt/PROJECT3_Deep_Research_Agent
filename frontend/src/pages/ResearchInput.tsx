@@ -1,53 +1,79 @@
 /**
- * ResearchInput Page — Screen 1: Research Configuration (UC-01, W5-3)
+ * ResearchInput Page — Screen 1: Research Configuration (UC-01)
  *
- * Configures research topic, publication year range, survey depth,
- * optional PDF upload (<= 25 MB), and priority URLs.
+ * Calm, left-aligned layout with focal topic textarea, segmented controls,
+ * collapsible Advanced Options (default closed with live summary), properly centered
+ * PDF dropzone, and sticky bottom CTA bar.
  */
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { Calendar, Compass, Languages, Link2, Search, Sparkles, UploadCloud } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Plus,
+  UploadCloud,
+  X,
+} from "lucide-react";
+import { Button, Icon, SegmentedControl, type SegmentedOption } from "../components/ui";
 import { api } from "../services/api";
 import type { OutputLanguage, ResearchGoal, ResearchStartRequest } from "../types/research";
+import { formatFileSize, RESEARCH_GOAL_LABELS } from "../utils/labels";
 
 type Depth = "quick" | "standard" | "deep";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_QUESTION_CHARS = 2000;
 
-const DEPTH_OPTIONS: { value: Depth; label: string; description: string; loops: string }[] = [
-  { value: "quick", label: "⚡ Quick", description: "Tổng quan nhanh", loops: "1 vòng" },
-  { value: "standard", label: "📊 Standard", description: "So sánh & phân tích", loops: "2 vòng" },
-  { value: "deep", label: "🔬 Deep", description: "Học thuật chuyên sâu", loops: "3 vòng" },
-];
-
-const GOAL_OPTIONS: { value: ResearchGoal; label: string; description: string }[] = [
+const GOAL_OPTIONS: readonly SegmentedOption<ResearchGoal>[] = [
   {
     value: "overview",
-    label: "🌱 Nhập môn & Tổng quan",
-    description: "Khái niệm nền tảng, phân loại & ứng dụng thực tế",
+    label: "Nhập môn & Tổng quan",
+    description: "Khái niệm nền tảng, ứng dụng",
   },
   {
     value: "technical",
-    label: "⚙️ So sánh Kỹ thuật",
-    description: "Kiến trúc, SOTA & benchmark định lượng (mặc định)",
+    label: "So sánh Kỹ thuật",
+    description: "Kiến trúc, SOTA, benchmark",
   },
   {
     value: "critical",
-    label: "🧭 Phản biện & Khoảng trống",
-    description: "Hạn chế, mâu thuẫn & hướng nghiên cứu mở",
+    label: "Phản biện & Khoảng trống",
+    description: "Hạn chế, mâu thuẫn, hướng mở",
   },
-];
+] as const;
 
-const LANGUAGE_OPTIONS: { value: OutputLanguage; label: string }[] = [
-  { value: "auto", label: "🌐 Tự động" },
-  { value: "vi", label: "🇻🇳 Tiếng Việt" },
-  { value: "en", label: "🇬🇧 English" },
-];
+const DEPTH_OPTIONS: readonly SegmentedOption<Depth>[] = [
+  { value: "quick", label: "Quick", description: "Tổng quan nhanh, ~1 vòng" },
+  { value: "standard", label: "Standard", description: "So sánh và phân tích, ~2 vòng" },
+  { value: "deep", label: "Deep", description: "Chuyên sâu, ~3 vòng" },
+] as const;
+
+const DEPTH_LABELS: Record<Depth, string> = {
+  quick: "Quick",
+  standard: "Standard",
+  deep: "Deep",
+};
+
+const LANGUAGE_OPTIONS: readonly SegmentedOption<OutputLanguage>[] = [
+  { value: "auto", label: "Tự động" },
+  { value: "vi", label: "Tiếng Việt" },
+  { value: "en", label: "English" },
+] as const;
+
+const LANGUAGE_SUMMARY: Record<OutputLanguage, string> = {
+  auto: "ngôn ngữ tự động",
+  vi: "Tiếng Việt",
+  en: "English",
+};
 
 export default function ResearchInput() {
   const navigate = useNavigate();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [question, setQuestion] = useState("");
   const [depth, setDepth] = useState<Depth>("standard");
   const [researchGoal, setResearchGoal] = useState<ResearchGoal>("technical");
@@ -57,6 +83,8 @@ export default function ResearchInput() {
   const [yearTo, setYearTo] = useState<string>("2026");
   const [urls, setUrls] = useState<string[]>([""]);
   const [files, setFiles] = useState<File[]>([]);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [questionInvalid, setQuestionInvalid] = useState(false);
@@ -80,12 +108,14 @@ export default function ResearchInput() {
     const parsedFrom = yearFrom.trim() ? Number(yearFrom) : null;
     const parsedTo = yearTo.trim() ? Number(yearTo) : null;
     if (parsedFrom && parsedTo && parsedFrom > parsedTo) {
+      setAdvancedOpen(true);
       setError("Năm bắt đầu phải nhỏ hơn hoặc bằng năm kết thúc.");
       return;
     }
 
     for (const file of files) {
       if (file.size > MAX_PDF_BYTES) {
+        setAdvancedOpen(true);
         setError(`Tệp "${file.name}" vượt quá giới hạn 25 MB.`);
         return;
       }
@@ -124,12 +154,11 @@ export default function ResearchInput() {
     }
   };
 
-  const addUrl = () => setUrls([...urls, ""]);
-  const removeUrl = (index: number) => setUrls(urls.filter((_, i) => i !== index));
+  const addUrl = () => setUrls((prev) => [...prev, ""]);
+  const removeUrl = (index: number) =>
+    setUrls((prev) => prev.filter((_, i) => i !== index));
   const updateUrl = (index: number, value: string) => {
-    const updated = [...urls];
-    updated[index] = value;
-    setUrls(updated);
+    setUrls((prev) => prev.map((item, i) => (i === index ? value : item)));
   };
 
   const handleFilesAdded = (incoming: File[]) => {
@@ -153,27 +182,48 @@ export default function ResearchInput() {
 
   const handleFileDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    setIsDragging(false);
     handleFilesAdded(Array.from(e.dataTransfer.files));
   };
 
+  const activeUrlCount = urls.map((u) => u.trim()).filter(Boolean).length;
+  const advancedSummaryParts: string[] = [];
+  if (yearFrom.trim() || yearTo.trim()) {
+    advancedSummaryParts.push(`năm ${yearFrom.trim() || "..."} đến ${yearTo.trim() || "..."}`);
+  }
+  advancedSummaryParts.push(files.length > 0 ? `${files.length} PDF` : "chưa có PDF");
+  if (activeUrlCount > 0) {
+    advancedSummaryParts.push(`${activeUrlCount} URL ưu tiên`);
+  }
+  if (autoApprovePlan) {
+    advancedSummaryParts.push("tự duyệt kế hoạch");
+  }
+  const advancedSummary = advancedSummaryParts.join(", ");
+
+  const footerSummary = `${RESEARCH_GOAL_LABELS[researchGoal]}, ${DEPTH_LABELS[depth]}, ${LANGUAGE_SUMMARY[outputLanguage]}`;
+
   return (
-    <div className="research-input-page">
-      <div className="input-container">
-        <header className="input-header">
-          <Search size={34} />
-          <h1>Mowsis Deep Research Agent</h1>
-          <p className="subtitle">
-            Agent AI tự chủ khảo sát tài liệu khoa học CNTT — No Citation, No Claim
+    <form onSubmit={handleSubmit} className="mws-input-page" noValidate>
+      <div className="mws-input-body">
+        <header className="mws-input-header">
+          <h1 className="mws-input-title">Nghiên cứu mới</h1>
+          <p className="mws-input-subtitle">
+            Nhập đề tài, hệ thống sẽ tìm, đọc và tổng hợp tài liệu khoa học CNTT. Mỗi luận điểm trong
+            báo cáo đều có trích dẫn kiểm chứng.
           </p>
         </header>
 
-        <form onSubmit={handleSubmit} className="research-form">
-          {/* Query Input */}
-          <div className="form-group">
-            <div className="query-label-row">
-              <label htmlFor="research-question">Đề tài / Câu hỏi nghiên cứu *</label>
+        <div className="mws-input-form">
+          {/* Primary Topic Textarea */}
+          <div className="mws-field">
+            <div className="mws-field-top">
+              <label htmlFor="research-question" className="mws-field-label">
+                Đề tài hoặc câu hỏi nghiên cứu
+              </label>
               <span
-                className={`char-counter ${question.length >= MAX_QUESTION_CHARS ? "limit-reached" : ""}`}
+                className={`char-counter mws-char-counter ${
+                  question.length >= MAX_QUESTION_CHARS ? "limit-reached" : ""
+                }`}
               >
                 {question.length} / {MAX_QUESTION_CHARS}
               </span>
@@ -188,189 +238,251 @@ export default function ResearchInput() {
                   setQuestionInvalid(false);
                 }
               }}
-              placeholder="Ví dụ: So sánh kiến trúc và hiệu năng của LangGraph, CrewAI và AutoGen trong hệ thống Multi-Agent..."
-              rows={3}
-              className={`query-textarea ${questionInvalid ? "input-invalid" : ""}`}
+              placeholder="Ví dụ: So sánh kiến trúc và hiệu năng của LangGraph, CrewAI và AutoGen trong hệ thống multi-agent"
+              rows={4}
+              className={`mws-textarea ${questionInvalid ? "input-invalid" : ""}`}
             />
-            <span className="field-hint">
-              Mẹo: Giữ đề tài ngắn gọn (&lt;= 2,000 ký tự). Nếu có bài báo hoặc tài liệu dài, hãy tải tệp PDF (&lt;= 25 MB) ở bên dưới.
+            <span className="mws-field-hint">
+              Giữ đề tài ngắn gọn (≤ 2.000 ký tự). Tài liệu dài có thể tải dưới dạng PDF trong Tùy
+              chọn nâng cao.
             </span>
           </div>
 
-          {/* Research Goal Selector */}
-          <div className="form-group">
-            <label>
-              <Compass size={16} /> Mục tiêu khảo sát
-            </label>
-            <div className="goal-selector">
-              {GOAL_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`depth-card goal-card ${researchGoal === opt.value ? "active" : ""}`}
-                  onClick={() => setResearchGoal(opt.value)}
-                >
-                  <span className="depth-label">{opt.label}</span>
-                  <span className="depth-desc">{opt.description}</span>
-                </button>
-              ))}
-            </div>
+          {/* Research Goal — Segmented Control */}
+          <div className="mws-field">
+            <span className="mws-field-label">Mục tiêu khảo sát</span>
+            <SegmentedControl
+              ariaLabel="Mục tiêu khảo sát"
+              options={GOAL_OPTIONS}
+              value={researchGoal}
+              onChange={setResearchGoal}
+              block
+            />
           </div>
 
-          {/* Depth Selector */}
-          <div className="form-group">
-            <label>Độ sâu khảo sát</label>
-            <div className="depth-selector">
-              {DEPTH_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`depth-card ${depth === opt.value ? "active" : ""}`}
-                  onClick={() => setDepth(opt.value)}
-                >
-                  <span className="depth-label">{opt.label}</span>
-                  <span className="depth-desc">{opt.description}</span>
-                  <span className="depth-loops">{opt.loops}</span>
-                </button>
-              ))}
-            </div>
-            <label className="auto-approve-toggle">
-              <input
-                type="checkbox"
-                checked={autoApprovePlan}
-                onChange={(e) => setAutoApprovePlan(e.target.checked)}
-              />
-              <span>Tự động duyệt kế hoạch (bỏ qua bước dừng HITL 1)</span>
-            </label>
+          {/* Depth — Segmented Control */}
+          <div className="mws-field">
+            <span className="mws-field-label">Độ sâu</span>
+            <SegmentedControl
+              ariaLabel="Độ sâu khảo sát"
+              options={DEPTH_OPTIONS}
+              value={depth}
+              onChange={setDepth}
+              block
+            />
           </div>
 
-          {/* Output Language Selector (v1.1 P4 — Option A) */}
-          <div className="form-group">
-            <label>
-              <Languages size={16} /> Ngôn ngữ báo cáo
-            </label>
-            <div className="lang-selector">
-              {LANGUAGE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`lang-pill-btn ${outputLanguage === opt.value ? "active" : ""}`}
-                  onClick={() => setOutputLanguage(opt.value)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Publication Year Range */}
-          <div className="form-group">
-            <label>
-              <Calendar size={16} /> Khoảng năm xuất bản (tùy chọn)
-            </label>
-            <div className="year-range-row">
-              <input
-                type="number"
-                min={1950}
-                max={2100}
-                value={yearFrom}
-                onChange={(e) => setYearFrom(e.target.value)}
-                placeholder="Từ năm (vd: 2020)"
-                aria-label="Từ năm"
-              />
-              <span className="year-sep">→</span>
-              <input
-                type="number"
-                min={1950}
-                max={2100}
-                value={yearTo}
-                onChange={(e) => setYearTo(e.target.value)}
-                placeholder="Đến năm (vd: 2026)"
-                aria-label="Đến năm"
+          {/* Output Language — Compact Segmented Control */}
+          <div className="mws-field">
+            <span className="mws-field-label">Ngôn ngữ báo cáo</span>
+            <div>
+              <SegmentedControl
+                ariaLabel="Ngôn ngữ báo cáo"
+                options={LANGUAGE_OPTIONS}
+                value={outputLanguage}
+                onChange={setOutputLanguage}
+                compact
               />
             </div>
           </div>
 
-          {/* PDF Upload */}
-          <div className="form-group">
-            <label>
-              <UploadCloud size={16} /> Tải lên tài liệu PDF nền tảng (tối đa 25 MB)
-            </label>
-            <div
-              className="pdf-dropzone"
-              onDrop={handleFileDrop}
-              onDragOver={(e) => e.preventDefault()}
+          {/* Collapsible Advanced Options (default closed) */}
+          <section className="mws-advanced-section">
+            <button
+              type="button"
+              className="mws-advanced-toggle"
+              aria-expanded={advancedOpen}
+              aria-controls="advanced-options-panel"
+              onClick={() => setAdvancedOpen((prev) => !prev)}
             >
-              <p>
-                Kéo thả tệp PDF hoặc{" "}
-                <label htmlFor="pdf-input" className="browse-link">
-                  bấm để chọn
-                </label>
-              </p>
-              <input
-                id="pdf-input"
-                type="file"
-                accept=".pdf,application/pdf"
-                multiple
-                style={{ display: "none" }}
-                onChange={(e) => {
-                  if (e.target.files) {
-                    handleFilesAdded(Array.from(e.target.files));
-                  }
-                }}
-              />
-            </div>
-            {files.length > 0 && (
-              <div className="file-chips">
-                {files.map((f, i) => (
-                  <span key={`${f.name}-${i}`} className="file-chip">
-                    📄 {f.name} ({(f.size / 1024).toFixed(0)} KB)
-                    <button
-                      type="button"
-                      onClick={() => setFiles(files.filter((_, j) => j !== i))}
-                      aria-label={`Xóa ${f.name}`}
+              <Icon icon={advancedOpen ? ChevronDown : ChevronRight} size={16} />
+              <span>Tùy chọn nâng cao</span>
+              <span className="mws-advanced-summary">{advancedSummary}</span>
+            </button>
+
+            {advancedOpen && (
+              <div id="advanced-options-panel" className="mws-advanced-content">
+                {/* Year Range */}
+                <div className="mws-field">
+                  <span className="mws-field-label">Khoảng năm xuất bản</span>
+                  <div className="mws-year-row">
+                    <input
+                      type="number"
+                      min={1950}
+                      max={2100}
+                      value={yearFrom}
+                      onChange={(e) => setYearFrom(e.target.value)}
+                      placeholder="Từ năm (vd: 2020)"
+                      aria-label="Từ năm"
+                      className="mws-input-control mws-input-control--mono"
+                    />
+                    <span className="mws-year-sep">đến</span>
+                    <input
+                      type="number"
+                      min={1950}
+                      max={2100}
+                      value={yearTo}
+                      onChange={(e) => setYearTo(e.target.value)}
+                      placeholder="Đến năm (vd: 2026)"
+                      aria-label="Đến năm"
+                      className="mws-input-control mws-input-control--mono"
+                    />
+                  </div>
+                </div>
+
+                {/* PDF Upload Dropzone */}
+                <div className="mws-field">
+                  <span className="mws-field-label">Tài liệu PDF nền tảng (tối đa 25 MB)</span>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    className={`mws-dropzone ${isDragging ? "is-dragging" : ""}`}
+                    onClick={() => fileInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                    onDrop={handleFileDrop}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (!isDragging) setIsDragging(true);
+                    }}
+                    onDragLeave={() => setIsDragging(false)}
+                  >
+                    <span className="mws-dropzone-icon" aria-hidden="true">
+                      <Icon icon={UploadCloud} size={18} />
+                    </span>
+                    <p className="mws-dropzone-text">
+                      Kéo thả tệp PDF vào đây hoặc{" "}
+                      <span className="mws-dropzone-link">chọn tệp từ máy</span>
+                    </p>
+                    <span className="mws-dropzone-sub">
+                      Định dạng PDF, dung lượng tối đa 25 MB mỗi tệp
+                    </span>
+                    <input
+                      ref={fileInputRef}
+                      id="pdf-input"
+                      type="file"
+                      accept=".pdf,application/pdf"
+                      multiple
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        if (e.target.files) {
+                          handleFilesAdded(Array.from(e.target.files));
+                        }
+                        e.target.value = "";
+                      }}
+                    />
+                  </div>
+
+                  {files.length > 0 && (
+                    <div className="mws-file-list">
+                      {files.map((f, i) => (
+                        <div key={`${f.name}-${i}`} className="mws-file-item">
+                          <div className="mws-file-meta">
+                            <Icon icon={FileText} size={15} />
+                            <span className="mws-file-name" title={f.name}>
+                              {f.name}
+                            </span>
+                            <span className="mws-file-size">{formatFileSize(f.size)}</span>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
+                            aria-label={`Xóa ${f.name}`}
+                          >
+                            <Icon icon={X} size={14} />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Priority URLs */}
+                <div className="mws-field">
+                  <span className="mws-field-label">URL ưu tiên</span>
+                  <div className="mws-url-list">
+                    {urls.map((url, i) => (
+                      <div key={i} className="mws-url-row">
+                        <input
+                          type="url"
+                          value={url}
+                          onChange={(e) => updateUrl(i, e.target.value)}
+                          placeholder="https://arxiv.org/abs/..."
+                          aria-label={`URL ưu tiên ${i + 1}`}
+                          className="mws-input-control mws-input-control--mono"
+                        />
+                        {urls.length > 1 && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            onClick={() => removeUrl(i)}
+                            aria-label={`Xóa URL ${i + 1}`}
+                          >
+                            <Icon icon={X} size={14} />
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leftIcon={<Icon icon={Plus} size={14} />}
+                      onClick={addUrl}
                     >
-                      ×
-                    </button>
+                      Thêm URL
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Auto-approve plan custom checkbox */}
+                <label className="mws-checkbox-row">
+                  <input
+                    type="checkbox"
+                    className="mws-checkbox-input"
+                    checked={autoApprovePlan}
+                    onChange={(e) => setAutoApprovePlan(e.target.checked)}
+                  />
+                  <span className="mws-checkbox-box" aria-hidden="true">
+                    {autoApprovePlan && <Icon icon={Check} size={11} strokeWidth={2.4} />}
                   </span>
-                ))}
+                  <span>
+                    Tự động duyệt kế hoạch
+                    <span className="mws-checkbox-hint">
+                      Bỏ qua bước tạm dừng duyệt kế hoạch (bước 1/3) và chuyển thẳng sang tìm nguồn.
+                    </span>
+                  </span>
+                </label>
               </div>
             )}
-          </div>
+          </section>
 
-          {/* URL Inputs */}
-          <div className="form-group">
-            <label>
-              <Link2 size={16} /> URL ưu tiên (tùy chọn)
-            </label>
-            {urls.map((url, i) => (
-              <div key={i} className="url-input-row">
-                <input
-                  type="url"
-                  value={url}
-                  onChange={(e) => updateUrl(i, e.target.value)}
-                  placeholder="https://arxiv.org/abs/..."
-                />
-                {urls.length > 1 && (
-                  <button type="button" onClick={() => removeUrl(i)} className="btn-remove">
-                    ×
-                  </button>
-                )}
-              </div>
-            ))}
-            <button type="button" onClick={addUrl} className="btn-add-url">
-              + Thêm URL
-            </button>
-          </div>
-
-          {error && <div className="error-message">{error}</div>}
-
-          <button type="submit" className="btn-start" disabled={isLoading}>
-            <Sparkles size={20} />
-            {isLoading ? "Đang khởi tạo phiên..." : "Bắt đầu nghiên cứu"}
-          </button>
-        </form>
+          {error && (
+            <div className="error-message mws-error-banner" role="alert">
+              <Icon icon={AlertTriangle} size={16} />
+              <span>{error}</span>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+
+      {/* Sticky Bottom Action Bar */}
+      <footer className="mws-input-footer">
+        <div className="mws-input-footer-inner">
+          <span className="mws-input-footer-summary">{footerSummary}</span>
+          <Button type="submit" variant="primary" size="lg" disabled={isLoading}>
+            {isLoading ? "Đang khởi tạo phiên..." : "Bắt đầu nghiên cứu"}
+          </Button>
+        </div>
+      </footer>
+    </form>
   );
 }

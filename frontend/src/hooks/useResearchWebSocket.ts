@@ -13,6 +13,7 @@ import type {
   SourceMetadata,
   WSEventEnvelope,
 } from "../types/research";
+import { getGraphNodeDisplayName } from "../utils/labels";
 
 function resolveWsBase(): string {
   const configured = import.meta.env.VITE_WS_URL;
@@ -177,19 +178,19 @@ export function useResearchWebSocket(
         case "PLAN_CREATED": {
           const planCount = Array.isArray(payload.plan) ? payload.plan.length : 0;
           setStatus("PLANNING");
-          appendLog("agent", `Planner đã tạo kế hoạch gồm ${planCount} câu hỏi phụ.`, env.event_id);
+          appendLog("agent", `Đã tạo kế hoạch gồm ${planCount} câu hỏi phụ.`, env.event_id);
           break;
         }
 
         case "WAITING_APPROVAL":
           setStatus("WAITING_PLAN_APPROVAL");
           setPendingInterrupt(payload as unknown as PendingInterrupt);
-          appendLog("warning", "Tạm dừng (HITL 1): Chờ bạn duyệt hoặc chỉnh sửa kế hoạch.", env.event_id);
+          appendLog("warning", "Cần bạn duyệt kế hoạch nghiên cứu (bước 1/3).", env.event_id);
           break;
 
         case "SEARCHING":
           setStatus("SEARCHING");
-          appendLog("agent", "Searcher đang tìm kiếm tài liệu học thuật và web...", env.event_id);
+          appendLog("agent", "Đang tìm kiếm tài liệu học thuật và trang web...", env.event_id);
           break;
 
         case "PAPERS_FOUND": {
@@ -207,7 +208,7 @@ export function useResearchWebSocket(
               return merged;
             });
           }
-          appendLog("info", `Tìm thấy ${found.length} nguồn tài liệu ứng viên.`, env.event_id);
+          appendLog("info", `Tìm thấy ${found.length} nguồn ứng viên.`, env.event_id);
           break;
         }
 
@@ -217,12 +218,12 @@ export function useResearchWebSocket(
           if (Array.isArray(payload.sources)) {
             setSources(payload.sources as SourceMetadata[]);
           }
-          appendLog("warning", "Tạm dừng (HITL 2): Chờ bạn tuyển chọn nguồn để đọc sâu.", env.event_id);
+          appendLog("warning", "Cần bạn chọn nguồn để đọc sâu (bước 2/3).", env.event_id);
           break;
 
         case "READING":
           setStatus("READING");
-          appendLog("agent", "Reader đã đọc và lập chỉ mục tài liệu vào Qdrant.", env.event_id);
+          appendLog("agent", "Đã đọc và lập chỉ mục tài liệu đã chọn.", env.event_id);
           break;
 
         case "NODE_COMPLETED": {
@@ -231,7 +232,7 @@ export function useResearchWebSocket(
           if (nextStatus && !nextStatus.startsWith("WAITING_")) {
             setStatus(nextStatus);
           }
-          appendLog("agent", `Hoàn tất bước: ${node}`, env.event_id);
+          appendLog("agent", `Hoàn tất bước: ${getGraphNodeDisplayName(node)}`, env.event_id);
           break;
         }
 
@@ -247,7 +248,7 @@ export function useResearchWebSocket(
           setPendingInterrupt(payload as unknown as PendingInterrupt);
           if (typeof payload.rewrite_count === "number") setRewriteCount(payload.rewrite_count);
           if (typeof payload.max_rewrites === "number") setMaxRewrites(payload.max_rewrites);
-          appendLog("warning", "Tạm dừng (HITL 3): Báo cáo nháp đã sẵn sàng để duyệt/viết lại.", env.event_id);
+          appendLog("warning", "Cần bạn duyệt báo cáo nháp (bước 3/3).", env.event_id);
           break;
 
         case "RESEARCH_COMPLETED": {
@@ -258,7 +259,9 @@ export function useResearchWebSocket(
           if (typeof payload.tokens_used === "number") setTokensUsed(payload.tokens_used);
           appendLog(
             terminal === "CANCELLED" ? "warning" : "info",
-            terminal === "CANCELLED" ? "Phiên nghiên cứu đã bị hủy." : "Nghiên cứu hoàn tất! Báo cáo sẵn sàng.",
+            terminal === "CANCELLED"
+              ? "Phiên nghiên cứu đã bị hủy."
+              : "Nghiên cứu hoàn tất, báo cáo đã sẵn sàng.",
             env.event_id
           );
           break;
@@ -301,7 +304,7 @@ export function useResearchWebSocket(
         }
         setIsConnected(true);
         retryDelay = 1000;
-        appendLog("info", `Kết nối WebSocket thành công (replay > #${lastEventIdRef.current})`);
+        appendLog("info", "Kết nối thời gian thực thành công.");
       };
 
       ws.onmessage = (event) => {
