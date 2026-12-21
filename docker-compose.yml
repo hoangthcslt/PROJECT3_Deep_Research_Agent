@@ -4,8 +4,8 @@ services:
     image: postgres:15-alpine
     container_name: mowsis-postgres
     restart: unless-stopped
-    env_file:
-      - ./backend/.env
+    # No env_file: keep API keys out of DB containers, and the neo4j image would turn
+    # every NEO4J_* var (e.g. NEO4J_DATABASE) into an unknown config key and crash-loop.
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mowsis}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
@@ -41,8 +41,8 @@ services:
     image: neo4j:5.25-community
     container_name: mowsis-neo4j
     restart: unless-stopped
-    env_file:
-      - ./backend/.env
+    # No env_file: keep API keys out of DB containers, and the neo4j image would turn
+    # every NEO4J_* var (e.g. NEO4J_DATABASE) into an unknown config key and crash-loop.
     environment:
       NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in backend/.env}
       NEO4J_PLUGINS: '["apoc"]'

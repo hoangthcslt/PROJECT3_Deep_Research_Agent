@@ -3,7 +3,7 @@
 ## PostgreSQL
 - `users(user_id PK, email, full_name, avatar_url, created_at)`
 - `user_preferences(preference_id PK, user_id FK, negative_domains JSONB, disliked_patterns JSONB, preferred_types JSONB, min_citation_count)`
-- `research_sessions(session_id PK, user_id FK null, user_query, depth_level, year_from, year_to, status, loop_count, rewrite_count, tokens_used, created_at, updated_at)`
+- `research_sessions(session_id PK, user_id FK null, user_query, depth_level, year_from, year_to, status, loop_count, rewrite_count, tokens_used, active_seconds, created_at, updated_at)`
 - `sources(source_id PK, session_id FK, ref_id 'REF_X', title, url, doi, year, citation_count, tier 1-3, source_type paper|webpage|uploaded_pdf, approved bool)`
 - `source_feedback(feedback_id PK, user_id FK, source_id FK, reason, rule_json JSONB, created_at)`
 - `checkpoints`: do `PostgresSaver.setup()` tạo (thread_id = session_id)
@@ -51,5 +51,5 @@ Loại: `PLAN_CREATED, WAITING_APPROVAL, SEARCHING, PAPERS_FOUND, WAITING_SOURCE
 `session_id, research_question, normalized_topic, depth, year_range, user_uploaded_files, priority_urls, output_language, research_goal, research_domain, scope_status, scope_warning, auto_approve_plan, plan_feedback, replan_count, research_plan, plan_approved, sources, approved_source_ids, documents, findings, entities, coverage_score, sub_question_scores, knowledge_gaps, loop_count, max_loops, report, report_draft, final_report, report_language, report_approved, review_feedback, rewrite_count, max_rewrites, rewrite_sections, rewrite_warning, draft_history, targeted_re_search_active, targeted_re_search_queries, citation_audit, tokens_used, input_tokens, output_tokens, status, errors`.
 
 ## Cấu hình `.env` (không commit)
-`LLM_PROVIDER, GOOGLE_API_KEY, GEMINI_MODEL, CLAUDE_API_KEY (tùy chọn), CLAUDE_MODEL, CLAUDE_JUDGE_MODEL, EMBEDDING_MODEL=gemini-embedding-001, EMBEDDING_DIM=768, TAVILY_API_KEY, SEMANTIC_SCHOLAR_API_KEY (tùy chọn), POSTGRES_*, QDRANT_URL, QDRANT_COLLECTION, NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD, NEO4J_DATABASE, ENABLE_NEO4J, SESSION_TOKEN_BUDGET=150000, MAX_LOOPS=3, MAX_REWRITES=2, SESSION_TIMEOUT_SECONDS=300, MAX_TAVILY_CALLS=4, MAX_SCHOLAR_CALLS=6, MAX_DOCUMENTS_TO_READ=8, PDF_MAX_CHUNKS=12, STRICT_IT_DOMAIN=true, API_RATE_LIMIT_PER_MINUTE=60`.
+`LLM_PROVIDER (gemini|claude|openai), GOOGLE_API_KEY, GEMINI_MODEL, CLAUDE_API_KEY (tùy chọn), CLAUDE_MODEL, CLAUDE_JUDGE_MODEL, OPENAI_API_KEY (tùy chọn), OPENAI_MODEL, OPENAI_REASONING_EFFORT, OPENAI_BASE_URL, EMBEDDING_PROVIDER (gemini|openai), OPENAI_EMBEDDING_MODEL, EMBEDDING_MODEL=gemini-embedding-001, EMBEDDING_DIM=768, TAVILY_API_KEY, SEMANTIC_SCHOLAR_API_KEY (tùy chọn), POSTGRES_*, QDRANT_URL, QDRANT_COLLECTION, NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD, NEO4J_DATABASE, ENABLE_NEO4J, SESSION_TOKEN_BUDGET=150000, MAX_LOOPS=3, MAX_REWRITES=2, SESSION_TIMEOUT_SECONDS=300, MAX_TAVILY_CALLS=4, MAX_SCHOLAR_CALLS=6, MAX_DOCUMENTS_TO_READ=8, PDF_MAX_CHUNKS=12, STRICT_IT_DOMAIN=true, API_RATE_LIMIT_PER_MINUTE=60`.
 Tên model LLM/embedding luôn đọc từ cấu hình, gọi qua lớp trừu tượng; không hardcode.

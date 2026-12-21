@@ -20,6 +20,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -94,6 +95,8 @@ class ResearchSession(Base):
     loop_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     rewrite_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     tokens_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Agent working seconds (HITL waits excluded); lets the timeout survive a backend restart.
+    active_seconds: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

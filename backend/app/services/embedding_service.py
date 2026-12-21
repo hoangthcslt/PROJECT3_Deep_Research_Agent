@@ -7,6 +7,8 @@ Generates vector embeddings using Google Gemini Embedding (768 dimensions):
 - Splits large inputs into batches (<= 100 items per request)
 - Retries transient errors with exponential backoff (tenacity)
 - Differentiates RETRIEVAL_DOCUMENT and RETRIEVAL_QUERY task types
+- Optional OpenAI embeddings (`EMBEDDING_PROVIDER=openai`, `dimensions=EMBEDDING_DIM`) so the
+  Qdrant 768-d collection stays compatible
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+import openai
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
@@ -35,6 +38,10 @@ _MAX_BATCH_SIZE = 100
 def _is_transient_error(exc: BaseException) -> bool:
     if isinstance(exc, APIError):
         return exc.code in (429, 500, 503, 504)
+    if isinstance(exc, openai.RateLimitError):
+        return getattr(exc, "code", None) != "insufficient_quota"
+    if isinstance(exc, (openai.APITimeoutError, openai.APIConnectionError, openai.InternalServerError)):
+        return True
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError)):
         return True
     return False
@@ -51,7 +58,11 @@ class EmbeddingService:
         use_cache: bool | None = None,
     ) -> None:
         self._client = client
-        self._model = model or settings.embedding_model
+        # An injected Gemini client pins the provider (tests / custom callers)
+        self._provider = "gemini" if client is not None else settings.embedding_provider.strip().lower()
+        self._openai_client: openai.OpenAI | None = None
+        default_model = settings.openai_embedding_model if self._provider == "openai" else settings.embedding_model
+        self._model = model or default_model
         self._dimension = dimension or settings.embedding_dim
         # Default to SQLite caching for real API calls; bypass when mock client is injected unless opted in
         self._use_cache = (client is None) if use_cache is None else use_cache
@@ -64,6 +75,45 @@ class EmbeddingService:
                 http_options=types.HttpOptions(api_version="v1beta"),
             )
         return self._client
+
+    @property
+    def openai_client(self) -> openai.OpenAI:
+        if self._openai_client is None:
+            self._openai_client = openai.OpenAI(
+                api_key=settings.openai_api_key.strip(),
+                base_url=settings.openai_base_url.strip() or None,
+                timeout=60.0,
+                max_retries=0,
+            )
+        return self._openai_client
+
+    @retry(
+        retry=retry_if_exception(_is_transient_error),
+        stop=stop_after_attempt(5),
+        wait=wait_exponential(multiplier=2.0, min=3, max=35),
+        reraise=True,
+    )
+    def _call_openai_embed_sync(self, contents: list[str]) -> list[list[float]]:
+        resp = self.openai_client.embeddings.create(
+            model=self._model,
+            input=contents,
+            dimensions=self._dimension,
+        )
+        return [list(item.embedding) for item in sorted(resp.data, key=lambda d: d.index)]
+
+    def _embed_batch_sync(self, contents: list[str], task_type: str) -> list[list[float]]:
+        """Embed a batch with the configured provider and validate dimensionality."""
+        if self._provider == "openai":
+            vectors = self._call_openai_embed_sync(contents)
+        else:
+            resp = self._call_embed_sync(contents, task_type)
+            if not resp.embeddings:
+                raise RuntimeError(f"Embedding API returned no embeddings for batch of size {len(contents)}")
+            vectors = [list(emb.values or []) for emb in resp.embeddings]
+        for values in vectors:
+            if len(values) != self._dimension:
+                raise ValueError(f"Expected embedding dimensionality {self._dimension}, got {len(values)}")
+        return vectors
 
     @retry(
         retry=retry_if_exception(_is_transient_error),
@@ -120,19 +170,7 @@ class EmbeddingService:
 
             for i in range(0, len(missing_texts), _MAX_BATCH_SIZE):
                 batch = missing_texts[i : i + _MAX_BATCH_SIZE]
-                resp = await asyncio.to_thread(self._call_embed_sync, batch, task_type)
-                if not resp.embeddings:
-                    raise RuntimeError(
-                        f"Embedding API returned no embeddings for batch of size {len(batch)}"
-                    )
-
-                for emb in resp.embeddings:
-                    values = emb.values or []
-                    if len(values) != self._dimension:
-                        raise ValueError(
-                            f"Expected embedding dimensionality {self._dimension}, got {len(values)}"
-                        )
-                    computed_vectors.append(values)
+                computed_vectors.extend(await asyncio.to_thread(self._embed_batch_sync, batch, task_type))
 
                 # Gentle pacing on live API calls to respect Free Tier 30k embed TPM limit
                 if self._client is not None and self._use_cache and len(batch) >= 4:
@@ -166,15 +204,11 @@ class EmbeddingService:
             if 0 in cached:
                 return cached[0]
 
-        resp = await asyncio.to_thread(self._call_embed_sync, text, task_type)
-        if not resp.embeddings or not resp.embeddings[0].values:
+        vectors = await asyncio.to_thread(self._embed_batch_sync, [text], task_type)
+        if not vectors or not vectors[0]:
             raise RuntimeError(f"Embedding API returned empty vector for query: {text[:50]!r}")
 
-        values = resp.embeddings[0].values
-        if len(values) != self._dimension:
-            raise ValueError(
-                f"Expected embedding dimensionality {self._dimension}, got {len(values)}"
-            )
+        values = vectors[0]
         if self._use_cache:
             set_cached_embeddings(self._model, self._dimension, task_type, [text], [values])
         return values

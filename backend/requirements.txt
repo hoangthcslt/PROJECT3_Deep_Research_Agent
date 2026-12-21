@@ -9,6 +9,7 @@ langgraph>=0.2.0
 langchain-core>=0.3.0
 google-genai>=1.0.0
 anthropic>=0.49.0
+openai>=1.60.0
 
 # ── Search & Scraping Tools ──
 tavily-python>=0.5.0
@@ -20,7 +21,7 @@ PyMuPDF>=1.24.0
 pymupdf4llm>=0.0.10
 
 # ── Vector Database (Qdrant) ──
-qdrant-client>=1.12.0
+qdrant-client>=1.12.0,<1.14.0  # server image is qdrant v1.12.1; client must stay within 1 minor
 
 # ── Graph Database (Neo4j) ──
 neo4j>=5.25.0
