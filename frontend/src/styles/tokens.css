@@ -82,33 +82,6 @@
   /* ── Layout Constants ── */
   --topbar-height: 52px;
   --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
-
-  /* ── Transitional Legacy Aliases (bridging App.css until Phase 4 retires it) ── */
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-surface-hover: var(--surface-hover);
-  --color-border: var(--border);
-  --color-text: var(--text);
-  --color-text-muted: var(--muted);
-  --color-primary: var(--accent);
-  --color-primary-hover: var(--accent-hover);
-  --color-success: var(--success);
-  --color-warning: var(--warning);
-  --color-error: var(--danger);
-  --color-academic: var(--accent);
-  --color-web: #0369a1;
-  --color-pdf: var(--warning);
-  --space-xs: var(--sp-1);
-  --space-sm: var(--sp-2);
-  --space-md: var(--sp-4);
-  --space-lg: var(--sp-6);
-  --space-xl: var(--sp-8);
-  --space-2xl: var(--sp-12);
-  --radius-lg: var(--radius-md);
-  --shadow-sm: var(--shadow-subtle);
-  --shadow-md: var(--shadow-popover);
-  --shadow-lg: var(--shadow-sheet);
-  --shadow-glow: none;
 }
 
 /* ── Global Accessibility & Motion Safeguards ── */

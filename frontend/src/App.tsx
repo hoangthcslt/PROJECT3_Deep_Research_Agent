@@ -4,7 +4,6 @@ import ResearchInput from "./pages/ResearchInput";
 import ResearchProgress from "./pages/ResearchProgress";
 import ReportView from "./pages/ReportView";
 import KnowledgeGraph from "./pages/KnowledgeGraph";
-import "./App.css";
 
 function App() {
   return (

@@ -163,7 +163,7 @@ def test_e2e_happy_path_full_workflow(page: Page, e2e_servers: E2EServers) -> No
     expect(page.locator(".graph-error")).to_have_count(0)
 
     # Filter & search controls work cleanly without crashing canvas
-    page.get_by_role("button", name="Source", exact=True).click()
+    page.get_by_role("button", name="Nguồn", exact=True).click()
     expect(page.locator(".graph-canvas canvas")).to_be_visible()
     page.get_by_role("button", name="Tất cả", exact=True).click()
     page.get_by_placeholder("Tìm kiếm nút (khái niệm, tác giả, bài báo)...").fill("LangGraph")

@@ -637,7 +637,13 @@
   }
 
   .mws-topbar-left {
-    gap: var(--sp-3);
+    gap: var(--sp-2);
+    width: 100%;
+  }
+
+  .mws-nav-link {
+    padding: 0 var(--sp-2);
+    font-size: var(--text-xs);
   }
 
   .mws-step {

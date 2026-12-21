@@ -1,0 +1,549 @@
+/**
+ * Phase 4 Styles — Screen 4 (KnowledgeGraph)
+ * Viewport-filling 2-column graph workspace: Light canvas card with colorblind legend
+ * & floating controls + right detail panel with grouped Vietnamese relations and proper word-wrap.
+ */
+
+.mws-graph-page {
+  flex: 1;
+  width: 100%;
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: var(--sp-5) var(--sp-6) var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  height: calc(100vh - var(--topbar-height));
+  min-height: 580px;
+  overflow-x: hidden;
+}
+
+/* Header Row: Title + Subtitle on left, Filter Pills + Search on right */
+.mws-graph-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.mws-graph-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mws-graph-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.mws-graph-title {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--text);
+  margin: 0;
+}
+
+.mws-graph-subtitle {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  margin: 0;
+}
+
+.mws-graph-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.mws-graph-search {
+  position: relative;
+  width: 260px;
+  max-width: 100%;
+}
+
+.mws-graph-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+  display: inline-flex;
+}
+
+.mws-graph-search-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--sp-3) 0 32px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+}
+
+.mws-graph-search-input::placeholder {
+  color: var(--muted);
+}
+
+.mws-graph-search-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.mws-graph-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* Main 2-Column Workspace */
+.mws-graph-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: var(--sp-5);
+}
+
+/* Graph Canvas Card */
+.mws-graph-canvas-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.mws-graph-stage {
+  flex: 1;
+  position: relative;
+  min-height: 320px;
+  width: 100%;
+  overflow: hidden;
+}
+
+/* Floating Zoom / Fit Controls */
+.mws-graph-zoom-controls {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-subtle);
+}
+
+/* Bottom Shape + Color Legend */
+.mws-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
+.mws-graph-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.mws-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.mws-graph-legend-stats {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+/* State Views (Loading / Error / Disabled / Empty) */
+.mws-graph-state {
+  height: 100%;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  padding: var(--sp-8);
+  text-align: center;
+  color: var(--muted);
+}
+
+.mws-graph-state h2 {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text);
+  margin: 0;
+}
+
+.mws-graph-state p {
+  font-size: var(--text-sm);
+  max-width: 44ch;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.mws-graph-state code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  background: var(--surface-2);
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--text);
+}
+
+.mws-graph-state.graph-error {
+  color: var(--danger);
+}
+
+.mws-graph-state.graph-error h2 {
+  color: var(--danger);
+}
+
+/* Right Detail Panel — matches exact viewport workspace height */
+.mws-graph-detail {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mws-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-4) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.mws-detail-type-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.mws-detail-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.mws-detail-title {
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  margin: 0;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.mws-detail-desc {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  margin: 0;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+/* Metadata properties — normal word-break for prose; overflow-wrap: anywhere ONLY for URL/DOI */
+.mws-detail-props {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+
+.mws-detail-prop-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mws-detail-prop-key {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.mws-detail-prop-val {
+  font-size: var(--text-sm);
+  color: var(--text);
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.mws-detail-prop-val--mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.mws-detail-url {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.mws-detail-url:hover {
+  text-decoration: underline;
+}
+
+/* Grouped Relations */
+.mws-relations-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+
+.mws-relations-heading {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+  margin: 0;
+}
+
+.mws-rel-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mws-rel-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: var(--sp-1);
+}
+
+.mws-rel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.mws-rel-item {
+  border-bottom: 1px solid var(--border);
+}
+
+.mws-rel-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 4px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  transition: background-color 0.12s ease;
+}
+
+.mws-rel-btn:hover {
+  background: var(--bg);
+}
+
+.mws-rel-target {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Detail Panel Idle Overview (keyboard-accessible node picker) */
+.mws-detail-idle {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.mws-detail-idle-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mws-detail-idle-title {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.mws-detail-idle-sub {
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 0;
+}
+
+.mws-detail-breakdown {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--sp-2);
+}
+
+.mws-breakdown-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mws-breakdown-cell:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.mws-breakdown-cell.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.mws-breakdown-cell strong {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+.mws-quick-nodes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mws-quick-node-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.mws-quick-node-left > svg {
+  flex-shrink: 0;
+}
+
+.mws-quick-node-deg {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+/* ═══════════════════════════════════════════════
+   Responsive Breakpoints (>= 360px)
+   ═══════════════════════════════════════════════ */
+@media (max-width: 960px) {
+  .mws-graph-page {
+    height: auto;
+    min-height: calc(100vh - var(--topbar-height));
+    padding: var(--sp-4) var(--sp-4) var(--sp-8);
+  }
+
+  .mws-graph-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .mws-graph-canvas-card {
+    height: 460px;
+  }
+
+  .mws-graph-detail {
+    max-height: 460px;
+  }
+}
+
+@media (max-width: 640px) {
+  .mws-graph-title {
+    font-size: var(--text-lg);
+  }
+
+  .mws-graph-controls {
+    width: 100%;
+  }
+
+  .mws-graph-search {
+    width: 100%;
+  }
+
+  .mws-graph-canvas-card {
+    height: 380px;
+  }
+}

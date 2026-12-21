@@ -156,11 +156,17 @@ def _capture_flow_for_viewport(
             page.wait_for_timeout(250)
             page.screenshot(path=str(vp_dir / "06b_report_citation.png"), full_page=False)
 
-        # 7. Knowledge Graph (Screen 4)
+        # 7. Knowledge Graph (Screen 4 — overview + selected node detail)
         page.goto(f"{frontend_url}/graph/{session_id}", wait_until="networkidle")
         page.locator(".graph-canvas canvas").wait_for(state="visible")
-        page.wait_for_timeout(900)
+        page.wait_for_timeout(1100)
         page.screenshot(path=str(vp_dir / "07_graph.png"), full_page=False)
+
+        first_quick_node = page.locator(".mws-quick-nodes button.mws-rel-btn").first
+        if first_quick_node.count() > 0:
+            first_quick_node.click()
+            page.wait_for_timeout(400)
+            page.screenshot(path=str(vp_dir / "07b_graph_selected.png"), full_page=False)
     finally:
         context.close()
 

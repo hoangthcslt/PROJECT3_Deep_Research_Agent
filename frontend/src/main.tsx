@@ -6,6 +6,7 @@ import "./index.css";
 import "./styles/primitives.css";
 import "./styles/pages-input-progress.css";
 import "./styles/pages-hitl-report.css";
+import "./styles/pages-graph.css";
 import App from "./App.tsx";
 
 createRoot(document.getElementById("root")!).render(
