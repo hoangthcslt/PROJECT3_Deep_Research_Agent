@@ -59,7 +59,7 @@ START ──► [1. Planner (v2)] ──► [HITL 1: plan_approval (interrupt)]
 
 | Thành phần | Công nghệ / Phiên bản thực tế | Ghi chú kỹ thuật |
 | :--- | :--- | :--- |
-| **Core Agent LLM** | `Google Gemini 2.5 Flash` *(hoặc `Claude Haiku`)* | Cấu hình qua `LLM_PROVIDER` trong `.env`; gọi thống nhất qua `llm_service` (retry tenacity, đếm token, `SessionBudget` cứng). |
+| **Core Agent LLM** | `Google Gemini 2.5 Flash` *(hoặc `Claude Haiku`, hoặc OpenAI `OPENAI_MODEL`)* | Cấu hình qua `LLM_PROVIDER=gemini\|claude\|openai` trong `.env` (embedding có thể chuyển sang OpenAI qua `EMBEDDING_PROVIDER=openai`, vẫn 768 chiều); gọi thống nhất qua `llm_service` (retry tenacity, đếm token, `SessionBudget` cứng). |
 | **Judge độc lập (W6-2)** | `Anthropic Claude Sonnet` (`CLAUDE_JUDGE_MODEL`) | Họ mô hình độc lập với Gemini, chống *self-preference bias*. |
 | **Embedding Model** | `gemini-embedding-001` (`768 dims`) | Dùng SDK `google-genai` v1beta + **SQLite SHA-256 Embedding Cache**. |
 | **Agent Framework** | `LangGraph` + `AsyncPostgresSaver` | 10 node (3 HITL tách node riêng, không gọi lại LLM khi resume). |

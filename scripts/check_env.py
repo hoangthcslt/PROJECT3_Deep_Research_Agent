@@ -52,8 +52,14 @@ class CheckResult:
 def check_required_env(cfg: Settings) -> CheckResult:
     """Verify required secrets and model settings are present in `.env`."""
     missing: list[str] = []
-    if not cfg.google_api_key:
+    llm_provider = cfg.llm_provider.strip().lower()
+    emb_provider = cfg.embedding_provider.strip().lower()
+    uses_gemini = llm_provider not in ("claude", "anthropic", "openai") or emb_provider != "openai"
+    uses_openai = llm_provider == "openai" or emb_provider == "openai"
+    if uses_gemini and not cfg.google_api_key:
         missing.append("GOOGLE_API_KEY")
+    if uses_openai and not cfg.openai_api_key.strip():
+        missing.append("OPENAI_API_KEY")
     if not cfg.tavily_api_key:
         missing.append("TAVILY_API_KEY")
     if not cfg.postgres_password and not cfg.postgres_url_override:
@@ -76,12 +82,30 @@ def check_required_env(cfg: Settings) -> CheckResult:
     return CheckResult(
         name="env_config",
         status="OK",
-        detail=f"LLM={cfg.gemini_model}, Emb={cfg.embedding_model} ({cfg.embedding_dim}d)",
+        detail=f"LLM={_active_llm_model(cfg)}, Emb={_active_embedding_model(cfg)} ({cfg.embedding_dim}d)",
     )
+
+
+def _active_llm_model(cfg: Settings) -> str:
+    provider = cfg.llm_provider.strip().lower()
+    if provider in ("claude", "anthropic"):
+        return f"claude:{cfg.claude_model}"
+    if provider == "openai":
+        return f"openai:{cfg.openai_model}"
+    return cfg.gemini_model
+
+
+def _active_embedding_model(cfg: Settings) -> str:
+    if cfg.embedding_provider.strip().lower() == "openai":
+        return f"openai:{cfg.openai_embedding_model}"
+    return cfg.embedding_model
 
 
 async def check_gemini_llm(cfg: Settings) -> CheckResult:
     """Send 1 minimal prompt to Gemini LLM via `google-genai`."""
+    if cfg.llm_provider.strip().lower() == "openai":
+        # Don't burn the (small) Gemini free-tier quota when Gemini is not the active LLM.
+        return CheckResult("gemini_llm", "SKIP", "LLM_PROVIDER=openai")
     if not cfg.google_api_key:
         return CheckResult("gemini_llm", "FAIL", "GOOGLE_API_KEY is empty")
     try:
@@ -134,8 +158,55 @@ async def check_claude_llm(cfg: Settings) -> CheckResult:
         return CheckResult("claude_llm", "FAIL", f"{type(exc).__name__}: {exc}")
 
 
+async def check_openai_llm(cfg: Settings) -> CheckResult:
+    """Send 1 minimal prompt to OpenAI when LLM_PROVIDER=openai (or a key is configured)."""
+    if not cfg.openai_api_key.strip():
+        if cfg.llm_provider.strip().lower() == "openai":
+            return CheckResult("openai_llm", "FAIL", "LLM_PROVIDER=openai but OPENAI_API_KEY is empty")
+        return CheckResult("openai_llm", "SKIP", "OPENAI_API_KEY not set (optional)")
+    try:
+        from app.services.llm_service import LLMService
+
+        result = await LLMService(provider="openai", model=cfg.openai_model).generate_text(
+            "Reply with the single word OK.", max_output_tokens=256
+        )
+        text = result.data.strip()
+        if not text:
+            return CheckResult("openai_llm", "FAIL", f"{cfg.openai_model} returned empty text")
+        return CheckResult("openai_llm", "OK", f"{cfg.openai_model} -> {text[:30]!r}")
+    except Exception as exc:
+        return CheckResult("openai_llm", "FAIL", f"{type(exc).__name__}: {exc}")
+
+
+async def check_openai_embedding(cfg: Settings) -> CheckResult:
+    """Embed 1 string via OpenAI when EMBEDDING_PROVIDER=openai and verify 768 dims."""
+    if cfg.embedding_provider.strip().lower() != "openai":
+        return CheckResult("openai_embedding", "SKIP", "EMBEDDING_PROVIDER is not openai")
+    if not cfg.openai_api_key.strip():
+        return CheckResult("openai_embedding", "FAIL", "OPENAI_API_KEY is empty")
+    try:
+        import openai
+
+        client = openai.OpenAI(api_key=cfg.openai_api_key.strip(), base_url=cfg.openai_base_url.strip() or None)
+        resp = await asyncio.to_thread(
+            lambda: client.embeddings.create(
+                model=cfg.openai_embedding_model,
+                input="deep research agent smoke test",
+                dimensions=cfg.embedding_dim,
+            )
+        )
+        dim = len(resp.data[0].embedding) if resp.data else 0
+        if dim != cfg.embedding_dim:
+            return CheckResult("openai_embedding", "FAIL", f"Expected {cfg.embedding_dim} dims, got {dim}")
+        return CheckResult("openai_embedding", "OK", f"{cfg.openai_embedding_model} -> {dim} dims")
+    except Exception as exc:
+        return CheckResult("openai_embedding", "FAIL", f"{type(exc).__name__}: {exc}")
+
+
 async def check_gemini_embedding(cfg: Settings) -> CheckResult:
     """Embed 1 string and verify the vector has exactly `cfg.embedding_dim` (768) floats."""
+    if cfg.embedding_provider.strip().lower() == "openai":
+        return CheckResult("gemini_embedding", "SKIP", "EMBEDDING_PROVIDER=openai")
     if not cfg.google_api_key:
         return CheckResult("gemini_embedding", "FAIL", "GOOGLE_API_KEY is empty")
     try:
@@ -300,7 +371,9 @@ CheckFn = Callable[[Settings], Awaitable[CheckResult]]
 DEFAULT_ASYNC_CHECKS: tuple[CheckFn, ...] = (
     check_gemini_llm,
     check_claude_llm,
+    check_openai_llm,
     check_gemini_embedding,
+    check_openai_embedding,
     check_tavily,
     check_semantic_scholar,
     check_postgres,
