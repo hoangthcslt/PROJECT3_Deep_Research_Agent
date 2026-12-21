@@ -29,8 +29,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # ── LLM / Embedding (Google Gemini + Anthropic Claude) ──
-    llm_provider: str = "gemini"  # "gemini" | "claude"
+    # ── LLM / Embedding (Google Gemini + Anthropic Claude + OpenAI) ──
+    llm_provider: str = "gemini"  # "gemini" | "claude" | "openai"
     google_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     claude_api_key: str = Field(
@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     )
     claude_model: str = "claude-haiku-5-5"
     claude_judge_model: str = "claude-sonnet-5-5"
+    # OpenAI (optional third provider; any OpenAI-compatible endpoint via OPENAI_BASE_URL)
+    openai_api_key: str = ""
+    openai_base_url: str = ""
+    openai_model: str = "gpt-5-mini"
+    # Only sent to reasoning models (gpt-5*, o*): "minimal" | "low" | "medium" | "high"
+    openai_reasoning_effort: str = "low"
+    embedding_provider: str = "gemini"  # "gemini" | "openai"
+    openai_embedding_model: str = "text-embedding-3-small"
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
 

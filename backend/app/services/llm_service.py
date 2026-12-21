@@ -2,10 +2,12 @@
 LLM Service for Mowsis Deep Research Agent (W3-6 + multi-provider Claude support).
 
 All LLM calls throughout the agent MUST pass through this service:
-- Supports `google-genai` (Gemini) and `anthropic` (Claude), selected via `LLM_PROVIDER` in `.env`
+- Supports `google-genai` (Gemini), `anthropic` (Claude) and `openai` (OpenAI / compatible endpoints),
+  selected via `LLM_PROVIDER` in `.env`
 - Tracks exact input/output token usage from provider metadata
 - Enforces `SessionBudget` hard constraints before and after every call
-- Provides structured output via Pydantic schema (Gemini response_schema / Claude forced tool_use)
+- Provides structured output via Pydantic schema (Gemini response_schema / Claude structured output /
+  OpenAI strict json_schema with JSON-mode fallback)
 - Retries transient errors (429, 500, 503, 529, timeouts) with exponential backoff (tenacity)
 """
 
@@ -18,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
 import anthropic
+import openai
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError as GeminiAPIError
@@ -64,6 +67,13 @@ def _is_transient_error(exc: BaseException) -> bool:
         return True
     if isinstance(exc, anthropic.APIStatusError) and exc.status_code in (429, 500, 502, 503, 504, 529):
         return True
+    if isinstance(exc, openai.RateLimitError):
+        # `insufficient_quota` is a billing problem, not a transient spike: fail fast instead of retrying.
+        return getattr(exc, "code", None) != "insufficient_quota"
+    if isinstance(exc, (openai.APITimeoutError, openai.APIConnectionError, openai.InternalServerError)):
+        return True
+    if isinstance(exc, openai.APIStatusError) and exc.status_code in (500, 502, 503, 504):
+        return True
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError)):
         return True
     return False
@@ -79,14 +89,18 @@ class LLMService:
         *,
         provider: str | None = None,
         anthropic_client: anthropic.Anthropic | None = None,
+        openai_client: openai.OpenAI | None = None,
     ) -> None:
         self._client = client
         self._anthropic_client = anthropic_client
+        self._openai_client = openai_client
         # Preserve backward compatibility: explicit Gemini `client` pins provider to "gemini"
         if provider is not None:
             self._provider_override: str | None = provider.strip().lower()
         elif anthropic_client is not None:
             self._provider_override = "claude"
+        elif openai_client is not None:
+            self._provider_override = "openai"
         elif client is not None:
             self._provider_override = "gemini"
         else:
@@ -99,6 +113,8 @@ class LLMService:
         normalized = raw.strip().lower()
         if normalized in ("claude", "anthropic"):
             return "claude"
+        if normalized == "openai":
+            return "openai"
         return "gemini"
 
     def _resolve_model(self, model: str | None, active_provider: str) -> str:
@@ -108,6 +124,8 @@ class LLMService:
             return self._model_override
         if active_provider == "claude":
             return settings.claude_model
+        if active_provider == "openai":
+            return settings.openai_model
         return settings.gemini_model
 
     @property
@@ -166,6 +184,117 @@ class LLMService:
         """Internal synchronous Anthropic messages.parse call for native structured outputs."""
         return self.anthropic_client.messages.parse(**kwargs)
 
+    @property
+    def openai_client(self) -> openai.OpenAI:
+        if self._openai_client is None:
+            self._openai_client = openai.OpenAI(
+                api_key=settings.openai_api_key.strip(),
+                base_url=settings.openai_base_url.strip() or None,
+                timeout=120.0,
+                max_retries=0,  # retries are handled by tenacity below
+            )
+        return self._openai_client
+
+    @staticmethod
+    def _is_openai_reasoning_model(model: str) -> bool:
+        """gpt-5* / o-series reject a custom `temperature` and accept `reasoning_effort` instead."""
+        name = model.lower().rsplit("/", 1)[-1]
+        return name.startswith(("gpt-5", "o1", "o3", "o4"))
+
+    def _openai_request(
+        self,
+        model: str,
+        prompt: str,
+        system_instruction: str | None,
+        temperature: float,
+        max_output_tokens: int | None = None,
+    ) -> dict[str, Any]:
+        messages: list[dict[str, str]] = []
+        if system_instruction:
+            messages.append({"role": "system", "content": system_instruction})
+        messages.append({"role": "user", "content": prompt})
+        req: dict[str, Any] = {"model": model, "messages": messages}
+        if self._is_openai_reasoning_model(model):
+            if settings.openai_reasoning_effort.strip():
+                req["reasoning_effort"] = settings.openai_reasoning_effort.strip()
+        else:
+            req["temperature"] = temperature
+        if max_output_tokens:
+            req["max_completion_tokens"] = max_output_tokens
+        return req
+
+    @retry(
+        retry=retry_if_exception(_is_transient_error),
+        stop=stop_after_attempt(4),
+        wait=wait_exponential(multiplier=1.5, min=2, max=16),
+        reraise=True,
+    )
+    def _call_openai_sync(self, kwargs: dict[str, Any]) -> Any:
+        """Internal synchronous OpenAI chat.completions.create call."""
+        return self.openai_client.chat.completions.create(**kwargs)
+
+    @retry(
+        retry=retry_if_exception(_is_transient_error),
+        stop=stop_after_attempt(4),
+        wait=wait_exponential(multiplier=1.5, min=2, max=16),
+        reraise=True,
+    )
+    def _call_openai_parse_sync(self, kwargs: dict[str, Any]) -> Any:
+        """Internal synchronous OpenAI chat.completions.parse call (strict json_schema)."""
+        return self.openai_client.chat.completions.parse(**kwargs)
+
+    @staticmethod
+    def _openai_usage(resp: Any) -> tuple[int, int]:
+        usage = getattr(resp, "usage", None)
+        return (
+            int(getattr(usage, "prompt_tokens", 0) or 0),
+            int(getattr(usage, "completion_tokens", 0) or 0),
+        )
+
+    async def _openai_structured(
+        self,
+        prompt: str,
+        response_schema: type[T],
+        system_instruction: str | None,
+        temperature: float,
+        target_model: str,
+    ) -> tuple[T, int, int]:
+        """Strict json_schema first; if the endpoint rejects the schema, fall back to JSON mode + Pydantic."""
+        req = self._openai_request(target_model, prompt, system_instruction, temperature)
+        try:
+            resp = await asyncio.to_thread(
+                self._call_openai_parse_sync, {**req, "response_format": response_schema}
+            )
+            in_tok, out_tok = self._openai_usage(resp)
+            message = resp.choices[0].message
+            if getattr(message, "refusal", None):
+                raise RuntimeError(f"OpenAI refused the request: {message.refusal}")
+            if message.parsed is not None:
+                return message.parsed, in_tok, out_tok
+            raw = message.content or "{}"
+        except openai.BadRequestError as exc:
+            logger.warning("OpenAI strict schema rejected for %s (%s); retrying in JSON mode", response_schema, exc)
+            schema_json = (
+                json.dumps(response_schema.model_json_schema(), ensure_ascii=False)
+                if issubclass(response_schema, BaseModel)
+                else "{}"
+            )
+            json_system = (
+                (system_instruction + "\n\n" if system_instruction else "")
+                + "Respond with a single JSON object that validates against this JSON Schema:\n"
+                + schema_json
+            )
+            json_req = self._openai_request(target_model, prompt, json_system, temperature)
+            resp = await asyncio.to_thread(
+                self._call_openai_sync, {**json_req, "response_format": {"type": "json_object"}}
+            )
+            in_tok, out_tok = self._openai_usage(resp)
+            raw = resp.choices[0].message.content or "{}"
+
+        if issubclass(response_schema, BaseModel):
+            return response_schema.model_validate_json(raw), in_tok, out_tok
+        return json.loads(raw), in_tok, out_tok
+
     async def generate_text(
         self,
         prompt: str,
@@ -209,6 +338,20 @@ class LLMService:
             text_content = "\n".join(part for part in text_parts if part).strip()
             return LLMResult(
                 data=text_content,
+                input_tokens=in_tokens,
+                output_tokens=out_tokens,
+                total_tokens=in_tokens + out_tokens,
+                model=target_model,
+            )
+
+        if active_provider == "openai":
+            req = self._openai_request(target_model, prompt, system_instruction, temperature, max_output_tokens)
+            o_resp = await asyncio.to_thread(self._call_openai_sync, req)
+            in_tokens, out_tokens = self._openai_usage(o_resp)
+            if budget is not None:
+                budget.record_tokens(in_tokens, out_tokens)
+            return LLMResult(
+                data=(o_resp.choices[0].message.content or "").strip(),
                 input_tokens=in_tokens,
                 output_tokens=out_tokens,
                 total_tokens=in_tokens + out_tokens,
@@ -299,6 +442,20 @@ class LLMService:
 
             return LLMResult(
                 data=parsed_data,
+                input_tokens=in_tokens,
+                output_tokens=out_tokens,
+                total_tokens=in_tokens + out_tokens,
+                model=target_model,
+            )
+
+        if active_provider == "openai":
+            parsed, in_tokens, out_tokens = await self._openai_structured(
+                prompt, response_schema, system_instruction, temperature, target_model
+            )
+            if budget is not None:
+                budget.record_tokens(in_tokens, out_tokens)
+            return LLMResult(
+                data=parsed,
                 input_tokens=in_tokens,
                 output_tokens=out_tokens,
                 total_tokens=in_tokens + out_tokens,
