@@ -7,7 +7,7 @@
  */
 
 import { useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   Check,
@@ -22,8 +22,14 @@ import { Button, Icon, SegmentedControl, type SegmentedOption } from "../compone
 import { api } from "../services/api";
 import type { OutputLanguage, ResearchGoal, ResearchStartRequest } from "../types/research";
 import { formatFileSize, RESEARCH_GOAL_LABELS } from "../utils/labels";
+import {
+  loadLastResearchDraft,
+  saveLastResearchDraft,
+  type ResearchDepth,
+  type ResearchInputLocationState,
+} from "../utils/researchDraft";
 
-type Depth = "quick" | "standard" | "deep";
+type Depth = ResearchDepth;
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_QUESTION_CHARS = 2000;
@@ -72,21 +78,29 @@ const LANGUAGE_SUMMARY: Record<OutputLanguage, string> = {
 
 export default function ResearchInput() {
   const navigate = useNavigate();
+  const location = useLocation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [question, setQuestion] = useState("");
-  const [depth, setDepth] = useState<Depth>("standard");
-  const [researchGoal, setResearchGoal] = useState<ResearchGoal>("technical");
-  const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>("auto");
-  const [autoApprovePlan, setAutoApprovePlan] = useState(false);
-  const [yearFrom, setYearFrom] = useState<string>("2020");
-  const [yearTo, setYearTo] = useState<string>("2026");
-  const [urls, setUrls] = useState<string[]>([""]);
+  const navState = (location.state as ResearchInputLocationState | null) ?? null;
+  const restoredDraft = navState?.restoreDraft ? loadLastResearchDraft() : null;
+
+  const [question, setQuestion] = useState(restoredDraft?.question ?? "");
+  const [depth, setDepth] = useState<Depth>(restoredDraft?.depth ?? "standard");
+  const [researchGoal, setResearchGoal] = useState<ResearchGoal>(
+    restoredDraft?.researchGoal ?? "technical"
+  );
+  const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
+    restoredDraft?.outputLanguage ?? "auto"
+  );
+  const [autoApprovePlan, setAutoApprovePlan] = useState(restoredDraft?.autoApprovePlan ?? false);
+  const [yearFrom, setYearFrom] = useState<string>(restoredDraft?.yearFrom ?? "2020");
+  const [yearTo, setYearTo] = useState<string>(restoredDraft?.yearTo ?? "2026");
+  const [urls, setUrls] = useState<string[]>(restoredDraft?.urls ?? [""]);
   const [files, setFiles] = useState<File[]>([]);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(Boolean(navState?.openAdvanced));
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(navState?.notice ?? "");
   const [questionInvalid, setQuestionInvalid] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -144,6 +158,17 @@ export default function ResearchInput() {
         auto_approve_plan: autoApprovePlan,
         output_language: outputLanguage,
       };
+
+      saveLastResearchDraft({
+        question: trimmed,
+        depth,
+        researchGoal,
+        outputLanguage,
+        autoApprovePlan,
+        yearFrom,
+        yearTo,
+        urls,
+      });
 
       const response = await api.startResearch(request);
       navigate(`/research/${response.session_id}`);

@@ -152,6 +152,7 @@ def e2e_servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[E2EServers
                     "--port",
                     str(frontend_port),
                     "--strictPort",
+                    "--bypass-lock",
                 ],
                 cwd=str(FRONTEND_DIR),
                 env=frontend_env,

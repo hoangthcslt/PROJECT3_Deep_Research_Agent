@@ -447,3 +447,173 @@ async def test_hitl1_replan_once_and_reject_second_replan_with_409(
         assert rec.task is not None
         await rec.task
         assert rec.status == "WAITING_SOURCE_CURATION"
+
+
+# ── 5. Attached PDF Guardrail (Option A: Early Stop before Searcher/Reader/Qdrant) ──
+
+
+@pytest.mark.asyncio
+async def test_attached_pdf_guardrail_blocks_unreadable_and_irrelevant_before_search_or_qdrant(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    from types import SimpleNamespace
+
+    search_papers_mock = AsyncMock(return_value=[])
+    search_web_mock = AsyncMock(return_value=[])
+    qdrant_ingest_mock = AsyncMock(return_value=0)
+    monkeypatch.setattr("app.graph.nodes.searcher.default_search_papers", search_papers_mock)
+    monkeypatch.setattr("app.graph.nodes.searcher.default_search_web", search_web_mock)
+    monkeypatch.setattr("app.graph.nodes.reader.default_qdrant_service.ingest_document", qdrant_ingest_mock)
+
+    # Case A: Scanned / empty PDF (< 50 chars) -> rejected at $0 (0 LLM calls, 0 Searcher, 0 Qdrant)
+    scanned_pdf = tmp_path / "a1b2c3d4e5f6_scanned_notes.pdf"
+    scanned_pdf.write_bytes(b"%PDF-1.4\n%%EOF")
+
+    llm_called = False
+
+    class _NoCallLLM:
+        async def generate_structured(self, *args: Any, **kwargs: Any) -> LLMResult:
+            nonlocal llm_called
+            llm_called = True
+            raise AssertionError("LLM must not be called for unreadable/scanned PDF")
+
+    monkeypatch.setattr(
+        "app.graph.nodes.planner.parse_pdf",
+        lambda _p: SimpleNamespace(full_text="   ", page_count=3, metadata={}),
+    )
+    monkeypatch.setattr("app.graph.nodes.planner.default_llm_service", _NoCallLLM())
+
+    graph_scan = build_research_graph(checkpointer=MemorySaver())
+    cfg_scan = {"configurable": {"thread_id": "t_pdf_scan"}}
+    async for _ in graph_scan.astream(
+        {
+            "session_id": "t_pdf_scan",
+            "research_question": "So sánh kiến trúc LangGraph và CrewAI",
+            "user_uploaded_files": [str(scanned_pdf)],
+            "auto_approve_plan": True,
+        },
+        config=cfg_scan,
+    ):
+        pass
+
+    snap_scan = graph_scan.get_state(cfg_scan)
+    assert snap_scan.values["status"] == "FAILED"
+    assert any("REJECTED_UNREADABLE_PDF" in err for err in snap_scan.values["errors"])
+    assert any("scanned_notes.pdf" in err and "a1b2c3d4e5f6_" not in err for err in snap_scan.values["errors"])
+    assert llm_called is False
+    assert search_papers_mock.await_count == 0
+    assert qdrant_ingest_mock.await_count == 0
+
+    # Case B: Valid IT question + non-IT/irrelevant PDF -> FAILED immediately before Searcher/Reader/Qdrant
+    cooking_pdf = tmp_path / "deadbeef1234_cong_thuc_nau_pho.pdf"
+    cooking_pdf.write_bytes(b"%PDF-1.4\n%%EOF")
+    captured_prompts: list[str] = []
+
+    monkeypatch.setattr(
+        "app.graph.nodes.planner.parse_pdf",
+        lambda _p: SimpleNamespace(
+            full_text=(
+                "# Công thức nấu phở bò Hà Nội\n\n"
+                "Nguyên liệu gồm 2kg xương ống bò, gừng nướng, hành tím nướng, quế hồi thảo quả "
+                "và bánh phở tươi. Ninh nước dùng trong 8 tiếng để giữ vị ngọt thanh tự nhiên."
+            ),
+            page_count=2,
+            metadata={},
+        ),
+    )
+
+    class _IrrelevantPdfLLM:
+        async def generate_structured(self, prompt: str, response_schema: Any, **kwargs: Any) -> LLMResult:
+            captured_prompts.append(prompt)
+            return LLMResult(
+                data=PlannerResult(
+                    domain="Multi-Agent AI Systems",
+                    scope_status="in_scope",
+                    scope_reason="Đề tài thuộc lĩnh vực CNTT.",
+                    normalized_topic="So sánh LangGraph và CrewAI",
+                    attached_pdf_status="non_it",
+                    attached_pdf_reason="Tệp PDF là công thức nấu phở, hoàn toàn ngoài ngành CNTT.",
+                    irrelevant_pdf_names=["cong_thuc_nau_pho.pdf"],
+                    sub_questions=_sample_sub_questions(),
+                ),
+                total_tokens=120,
+            )
+
+    monkeypatch.setattr("app.config.settings.strict_it_domain", True)
+    monkeypatch.setattr("app.graph.nodes.planner.default_llm_service", _IrrelevantPdfLLM())
+
+    graph_irr = build_research_graph(checkpointer=MemorySaver())
+    cfg_irr = {"configurable": {"thread_id": "t_pdf_irr"}}
+    async for _ in graph_irr.astream(
+        {
+            "session_id": "t_pdf_irr",
+            "research_question": "So sánh kiến trúc LangGraph và CrewAI trong hệ thống multi-agent",
+            "user_uploaded_files": [str(cooking_pdf)],
+            "auto_approve_plan": True,
+        },
+        config=cfg_irr,
+    ):
+        pass
+
+    snap_irr = graph_irr.get_state(cfg_irr)
+    assert snap_irr.values["status"] == "FAILED"
+    assert any("REJECTED_IRRELEVANT_PDF" in err for err in snap_irr.values["errors"])
+    assert any("cong_thuc_nau_pho.pdf" in err for err in snap_irr.values["errors"])
+    assert any("công thức nấu phở" in err for err in snap_irr.values["errors"])
+    assert captured_prompts and "[Attached PDF: cong_thuc_nau_pho.pdf]" in captured_prompts[0]
+    assert "attached_pdf_status" in captured_prompts[0]
+    assert search_papers_mock.await_count == 0
+    assert search_web_mock.await_count == 0
+    assert qdrant_ingest_mock.await_count == 0
+
+    # Case C: STRICT_IT_DOMAIN=False -> pauses at HITL 1 with warning (even if auto_approve_plan=True)
+    monkeypatch.setattr("app.config.settings.strict_it_domain", False)
+    graph_warn = build_research_graph(checkpointer=MemorySaver())
+    cfg_warn = {"configurable": {"thread_id": "t_pdf_warn"}}
+    async for _ in graph_warn.astream(
+        {
+            "session_id": "t_pdf_warn",
+            "research_question": "So sánh kiến trúc LangGraph và CrewAI trong hệ thống multi-agent",
+            "user_uploaded_files": [str(cooking_pdf)],
+            "auto_approve_plan": True,
+        },
+        config=cfg_warn,
+    ):
+        pass
+
+    snap_warn = graph_warn.get_state(cfg_warn)
+    assert snap_warn.tasks and snap_warn.tasks[0].interrupts
+    warn_payload = snap_warn.tasks[0].interrupts[0].value
+    assert warn_payload["type"] == "WAITING_PLAN_APPROVAL"
+    assert "cong_thuc_nau_pho.pdf" in str(warn_payload["scope_warning"])
+    assert search_papers_mock.await_count == 0
+
+    # Case D: Relevant IT PDF -> passes smoothly to HITL 1
+    monkeypatch.setattr("app.config.settings.strict_it_domain", True)
+
+    class _RelevantPdfLLM:
+        async def generate_structured(self, prompt: str, response_schema: Any, **kwargs: Any) -> LLMResult:
+            return LLMResult(
+                data=PlannerResult(
+                    domain="Multi-Agent AI Systems",
+                    scope_status="in_scope",
+                    scope_reason="Đề tài thuộc lĩnh vực CNTT.",
+                    normalized_topic="So sánh LangGraph và CrewAI",
+                    attached_pdf_status="relevant",
+                    attached_pdf_reason="",
+                    irrelevant_pdf_names=[],
+                    sub_questions=_sample_sub_questions(),
+                ),
+                total_tokens=115,
+            )
+
+    out_ok = await planner_node(
+        {
+            "research_question": "So sánh kiến trúc LangGraph và CrewAI",
+            "user_uploaded_files": [str(cooking_pdf)],
+        },
+        llm=_RelevantPdfLLM(),  # type: ignore[arg-type]
+    )
+    assert out_ok["status"] == "WAITING_PLAN_APPROVAL"
+    assert out_ok["scope_warning"] is None

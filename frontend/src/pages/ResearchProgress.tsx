@@ -16,6 +16,9 @@ import {
   Clock,
   FileText,
   Network,
+  Play,
+  RotateCcw,
+  UploadCloud,
   UserCheck,
 } from "lucide-react";
 import { Badge, Button, Icon, Panel, Stepper } from "../components/ui";
@@ -41,6 +44,11 @@ import {
   PIPELINE_STEPS,
   STEP_LABELS,
 } from "../utils/labels";
+import {
+  loadLastResearchDraft,
+  parseGuardrailError,
+  type ResearchInputLocationState,
+} from "../utils/researchDraft";
 
 const STEPPER_ITEMS = PIPELINE_STEPS.map((id) => ({
   id,
@@ -361,6 +369,60 @@ export default function ResearchProgress() {
     }
   };
 
+  const parsedError = useMemo(() => parseGuardrailError(errorMessage), [errorMessage]);
+
+  const handleReturnToReuploadPdf = () => {
+    const state: ResearchInputLocationState = {
+      restoreDraft: true,
+      openAdvanced: true,
+      notice:
+        parsedError.message ||
+        "Tệp PDF trước đó không phù hợp với đề tài. Vui lòng chọn tệp PDF khác rồi bắt đầu lại.",
+    };
+    navigate("/", { state });
+  };
+
+  const handleReturnToEditTopic = () => {
+    const state: ResearchInputLocationState = {
+      restoreDraft: true,
+      openAdvanced: false,
+      notice: parsedError.message || undefined,
+    };
+    navigate("/", { state });
+  };
+
+  const handleContinueWithoutPdf = async () => {
+    const saved = loadLastResearchDraft();
+    const fallbackQuestion = (saved?.question || researchQuestion || "").trim();
+    if (fallbackQuestion.length < 5) {
+      handleReturnToReuploadPdf();
+      return;
+    }
+
+    setActionError(null);
+    setIsSubmitting(true);
+    try {
+      const parsedFrom = saved?.yearFrom.trim() ? Number(saved.yearFrom) : null;
+      const parsedTo = saved?.yearTo.trim() ? Number(saved.yearTo) : null;
+      const response = await api.startResearch({
+        question: fallbackQuestion,
+        depth: saved?.depth ?? "standard",
+        year_from: parsedFrom,
+        year_to: parsedTo,
+        urls: (saved?.urls ?? []).map((u) => u.trim()).filter(Boolean),
+        uploaded_file_ids: [],
+        research_goal: saved?.researchGoal ?? "technical",
+        auto_approve_plan: saved?.autoApprovePlan ?? false,
+        output_language: saved?.outputLanguage ?? "auto",
+      });
+      navigate(`/research/${response.session_id}`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Không thể khởi tạo phiên mới.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const isTerminal = status === "COMPLETED" || status === "FAILED" || status === "CANCELLED";
   const statusMeta = getSessionStatusMeta(status);
   const isReadingPhase =
@@ -482,10 +544,47 @@ export default function ResearchProgress() {
       {(errorMessage || status === "FAILED" || status === "CANCELLED") && (
         <div className="error-message mws-error-banner" role="alert">
           <Icon icon={AlertTriangle} size={16} />
-          <span>
-            {errorMessage ||
-              (status === "CANCELLED" ? "Phiên đã bị hủy bởi người dùng." : "Phiên thất bại.")}
-          </span>
+          <div className="mws-error-banner-body">
+            <span>
+              {parsedError.message ||
+                (status === "CANCELLED" ? "Phiên đã bị hủy bởi người dùng." : "Phiên thất bại.")}
+            </span>
+            {actionError && <span className="mws-error-banner-sub">{actionError}</span>}
+            {status === "FAILED" && parsedError.kind === "pdf_rejected" && (
+              <div className="mws-error-banner-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Icon icon={UploadCloud} size={14} />}
+                  onClick={handleReturnToReuploadPdf}
+                  disabled={isSubmitting}
+                >
+                  Tải lại tệp PDF khác
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Icon icon={Play} size={14} />}
+                  onClick={handleContinueWithoutPdf}
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? "Đang khởi tạo..." : "Chạy tiếp không dùng PDF"}
+                </Button>
+              </div>
+            )}
+            {status === "FAILED" && parsedError.kind === "topic_rejected" && (
+              <div className="mws-error-banner-actions">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Icon icon={RotateCcw} size={14} />}
+                  onClick={handleReturnToEditTopic}
+                >
+                  Chỉnh sửa đề tài
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

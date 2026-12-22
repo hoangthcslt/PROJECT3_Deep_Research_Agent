@@ -14,6 +14,7 @@ import type {
   WSEventEnvelope,
 } from "../types/research";
 import { getGraphNodeDisplayName } from "../utils/labels";
+import { parseGuardrailError } from "../utils/researchDraft";
 
 function resolveWsBase(): string {
   const configured = import.meta.env.VITE_WS_URL;
@@ -267,12 +268,15 @@ export function useResearchWebSocket(
           break;
         }
 
-        case "ERROR":
+        case "ERROR": {
+          const rawMsg = String(payload.message || "Đã xảy ra lỗi trong phiên nghiên cứu");
+          const cleanMsg = parseGuardrailError(rawMsg).message || rawMsg;
           setStatus("FAILED");
           setPendingInterrupt(null);
-          setErrorMessage(String(payload.message || "Đã xảy ra lỗi trong phiên nghiên cứu"));
-          appendLog("error", String(payload.message || "Đã xảy ra lỗi"), env.event_id);
+          setErrorMessage(rawMsg);
+          appendLog("error", cleanMsg, env.event_id);
           break;
+        }
 
         default:
           break;

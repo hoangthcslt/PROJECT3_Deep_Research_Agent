@@ -11,6 +11,7 @@ Spec compliance:
 """
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -33,25 +34,65 @@ from app.tools.parse_pdf import parse_pdf
 
 logger = logging.getLogger(__name__)
 
+_UPLOAD_PREFIX_RE = re.compile(r"^[0-9a-f]{12}_(.+)$", re.IGNORECASE)
+_MIN_READABLE_PDF_CHARS = 50
 
-def _extract_uploaded_pdf_preview(file_paths: list[str], max_chars_per_pdf: int = 3000) -> str | None:
-    """Build a sanitized structural preview (title/abstract/outline/conclusion) of attached PDFs for Planner."""
+
+def _display_pdf_name(path: Path) -> str:
+    """Strip internal 12-hex upload prefix so prompts and user errors show a clean filename."""
+    match = _UPLOAD_PREFIX_RE.match(path.name)
+    return match.group(1) if match else path.name
+
+
+def _inspect_uploaded_pdfs(
+    file_paths: list[str],
+    max_chars_per_pdf: int = 3000,
+) -> tuple[str | None, list[str], list[str]]:
+    """
+    Build sanitized structural previews for all attached PDFs and flag unreadable/scanned files.
+
+    Returns:
+        (combined_preview_or_none, readable_display_names, unreadable_display_names)
+    """
     if not file_paths:
-        return None
+        return None, [], []
+
+    per_file_budget = max_chars_per_pdf if len(file_paths) <= 2 else min(max_chars_per_pdf, 1800)
     snippets: list[str] = []
-    for raw_path in file_paths[:2]:
+    readable_names: list[str] = []
+    unreadable_names: list[str] = []
+
+    for raw_path in file_paths:
         path = Path(raw_path)
         if not path.is_file():
             continue
+        display_name = _display_pdf_name(path)
         try:
             parsed = parse_pdf(str(path))
-            if parsed.full_text:
-                preview = extract_structural_preview(parsed.full_text, max_chars=max_chars_per_pdf)
-                cleaned = sanitize_external_data(preview)
-                snippets.append(f"[Attached PDF: {path.name}]\n{cleaned}")
+            extracted = (parsed.full_text or "").strip()
+            if len(extracted) < _MIN_READABLE_PDF_CHARS:
+                logger.warning(
+                    "⚠️ Planner: Attached PDF '%s' has too little extractable text (%d chars; likely scanned/empty)",
+                    display_name,
+                    len(extracted),
+                )
+                unreadable_names.append(display_name)
+                continue
+            preview = extract_structural_preview(extracted, max_chars=per_file_budget)
+            cleaned = sanitize_external_data(preview)
+            snippets.append(f"[Attached PDF: {display_name}]\n{cleaned}")
+            readable_names.append(display_name)
         except Exception as exc:
             logger.warning("⚠️ Planner: Could not preview attached PDF %s: %s", raw_path, exc)
-    return "\n\n".join(snippets) if snippets else None
+            unreadable_names.append(display_name)
+
+    return ("\n\n".join(snippets) if snippets else None), readable_names, unreadable_names
+
+
+def _extract_uploaded_pdf_preview(file_paths: list[str], max_chars_per_pdf: int = 3000) -> str | None:
+    """Build a sanitized structural preview (title/abstract/outline/conclusion) of attached PDFs for Planner."""
+    preview, _, _ = _inspect_uploaded_pdfs(file_paths, max_chars_per_pdf=max_chars_per_pdf)
+    return preview
 
 
 async def planner_node(
@@ -91,7 +132,22 @@ async def planner_node(
     active_budget = resolve_session_budget(state, config, budget)
     service = llm or default_llm_service
     uploaded_files = list(state.get("user_uploaded_files") or [])
-    pdf_context = _extract_uploaded_pdf_preview(uploaded_files)
+    pdf_context, readable_pdf_names, unreadable_pdf_names = _inspect_uploaded_pdfs(uploaded_files)
+
+    # Tier 1 PDF check ($0 LLM): fail early if an attached PDF is scanned/corrupted/empty
+    if unreadable_pdf_names:
+        files_label = ", ".join(unreadable_pdf_names)
+        err_msg = (
+            f"REJECTED_UNREADABLE_PDF: Không thể trích xuất văn bản từ tệp PDF ({files_label}). "
+            "Tệp có thể là bản scan ảnh chưa OCR hoặc bị lỗi định dạng. "
+            "Vui lòng thay thế bằng tệp PDF có lớp văn bản hoặc gỡ tệp này để tiếp tục."
+        )
+        logger.warning("🚫 Planner: %s", err_msg)
+        return {
+            "status": "FAILED",
+            "errors": [err_msg],
+        }
+
     user_prompt = build_planner_prompt(
         research_question=sanitized_question,
         year_range=year_range,
@@ -150,6 +206,38 @@ async def planner_node(
                     "errors": [f"REJECTED_OUT_OF_DOMAIN: {reason}"],
                 }
             scope_warning = reason
+
+        # Tier 2 attached PDF relevance guardrail (0 extra LLM calls; stops before Searcher/Reader/Qdrant)
+        attached_pdf_status = getattr(result, "attached_pdf_status", "no_pdf") or "no_pdf"
+        attached_pdf_reason = str(getattr(result, "attached_pdf_reason", "") or "").strip()
+        flagged_pdfs = [
+            str(name).strip()
+            for name in (getattr(result, "irrelevant_pdf_names", None) or [])
+            if str(name).strip()
+        ]
+        if readable_pdf_names and attached_pdf_status in ("irrelevant", "non_it"):
+            files_label = ", ".join(flagged_pdfs or readable_pdf_names)
+            detail = attached_pdf_reason or (
+                "Tệp PDF nằm ngoài phạm vi CNTT."
+                if attached_pdf_status == "non_it"
+                else "Nội dung tệp PDF không liên quan đến đề tài nghiên cứu đã nhập."
+            )
+            pdf_reject_msg = (
+                f"Tệp PDF đính kèm ({files_label}) không phù hợp với đề tài nghiên cứu. "
+                f"{detail} Vui lòng tải lại tệp PDF đúng chủ đề hoặc chạy tiếp mà không dùng tệp này."
+            )
+            if settings.strict_it_domain:
+                logger.warning("🚫 Planner: Rejected irrelevant/non-IT PDF (%s): %s", files_label, detail)
+                return {
+                    **token_update,
+                    "scope_status": scope_status,
+                    "research_domain": result.domain,
+                    "normalized_topic": normalized_topic,
+                    "plan_feedback": None,
+                    "status": "FAILED",
+                    "errors": [f"REJECTED_IRRELEVANT_PDF: {pdf_reject_msg}"],
+                }
+            scope_warning = f"{scope_warning} | {pdf_reject_msg}" if scope_warning else pdf_reject_msg
 
         sub_questions: list[ResearchSubQuestion] = [
             ResearchSubQuestion(

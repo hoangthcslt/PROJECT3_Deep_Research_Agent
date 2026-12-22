@@ -471,28 +471,35 @@ class ResearchSessionRunner:
                         if "coverage_score" in update:
                             record.coverage_score = float(update["coverage_score"])
 
-                    # Emit node completion + domain event
-                    event_type = NODE_EVENT_MAP.get(node_name, "NODE_COMPLETED")
-                    payload: dict[str, Any] = {"node": node_name, "status": record.status}
-                    if node_name == "planner" and isinstance(update, dict):
-                        plan = update.get("research_plan", [])
-                        payload["plan"] = [
-                            sq.model_dump() if hasattr(sq, "model_dump") else sq for sq in plan
-                        ]
-                        if update.get("research_domain"):
-                            payload["domain"] = update["research_domain"]
-                        if update.get("normalized_topic"):
-                            payload["normalized_topic"] = update["normalized_topic"]
-                        if update.get("scope_status"):
-                            payload["scope_status"] = update["scope_status"]
-                    elif node_name == "searcher" and isinstance(update, dict):
-                        sources = update.get("sources") or update.get("sources_found") or []
-                        payload["count"] = len(sources)
-                        payload["sources"] = [
-                            s.model_dump() if hasattr(s, "model_dump") else s for s in sources
-                        ]
+                    # Skip misleading domain progress events (e.g. "PLAN_CREATED" with 0 sub-questions)
+                    # when a node immediately terminated the run via FAILED/CANCELLED.
+                    node_terminal = isinstance(update, dict) and str(update.get("status") or "") in (
+                        SessionStatus.FAILED.value,
+                        SessionStatus.CANCELLED.value,
+                    )
+                    if not node_terminal:
+                        # Emit node completion + domain event
+                        event_type = NODE_EVENT_MAP.get(node_name, "NODE_COMPLETED")
+                        payload: dict[str, Any] = {"node": node_name, "status": record.status}
+                        if node_name == "planner" and isinstance(update, dict):
+                            plan = update.get("research_plan", [])
+                            payload["plan"] = [
+                                sq.model_dump() if hasattr(sq, "model_dump") else sq for sq in plan
+                            ]
+                            if update.get("research_domain"):
+                                payload["domain"] = update["research_domain"]
+                            if update.get("normalized_topic"):
+                                payload["normalized_topic"] = update["normalized_topic"]
+                            if update.get("scope_status"):
+                                payload["scope_status"] = update["scope_status"]
+                        elif node_name == "searcher" and isinstance(update, dict):
+                            sources = update.get("sources") or update.get("sources_found") or []
+                            payload["count"] = len(sources)
+                            payload["sources"] = [
+                                s.model_dump() if hasattr(s, "model_dump") else s for s in sources
+                            ]
 
-                    await self._ws.emit(sid, event_type, payload)
+                        await self._ws.emit(sid, event_type, payload)
 
                     if isinstance(update, dict) and "tokens_used" in update:
                         await self._ws.emit(

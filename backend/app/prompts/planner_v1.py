@@ -39,6 +39,24 @@ class PlannerResult(BaseModel):
         default="",
         description="Concise normalized research title (<= 200 chars) distilling long user queries",
     )
+    attached_pdf_status: Literal["no_pdf", "relevant", "irrelevant", "non_it"] = Field(
+        default="no_pdf",
+        description=(
+            "Relevance assessment of attached PDF document(s) when preview data is provided: "
+            "'no_pdf' (no attached PDF preview provided), "
+            "'relevant' (all attached PDFs relate to the IT/interdisciplinary topic), "
+            "'irrelevant' (one or more attached PDFs are off-topic / unrelated to the research question), "
+            "'non_it' (one or more attached PDFs are completely outside CS/IT with no computational link)"
+        ),
+    )
+    attached_pdf_reason: str = Field(
+        default="",
+        description="One concise sentence in the user's language explaining why an attached PDF was rejected (empty when relevant or no_pdf)",
+    )
+    irrelevant_pdf_names: list[str] = Field(
+        default_factory=list,
+        description="Exact filename(s) of any attached PDF(s) classified as irrelevant or non_it",
+    )
     constraints: list[str] = Field(default_factory=list, description="Identified constraints such as year range, metrics, platform")
     sub_questions: list[PlannedSubQuestion] = Field(
         min_length=3,

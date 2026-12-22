@@ -31,6 +31,15 @@ Classify `scope_status` strictly as one of:
 Write `scope_reason` as 1 short sentence in the **same language as the user's question**.
 Write `normalized_topic` as a clean, concise research title (`<= 200` characters, preserving core entities and the user's language).
 
+[ATTACHED PDF RELEVANCE CHECK (MANDATORY WHEN PDF PREVIEW IS PRESENT)]
+- If NO `<<<ATTACHED_DOCUMENT_PREVIEW_DATA>>>` block is present, set `attached_pdf_status = "no_pdf"`, `attached_pdf_reason = ""`, `irrelevant_pdf_names = []`.
+- If `<<<ATTACHED_DOCUMENT_PREVIEW_DATA>>>` IS present, inspect EVERY `[Attached PDF: <filename>]` entry against the user's research topic and CS/IT scope:
+  - `"relevant"`: All attached PDFs are reasonably relevant to the research topic (including core CS/IT papers, baseline comparisons, technical reports, or domain background papers for an `interdisciplinary_it` topic).
+  - `"non_it"`: One or more attached PDFs are completely outside CS/IT with no technical/computational link to the research question (e.g., cooking recipes, novels, receipts, entertainment, unrelated general-life documents).
+  - `"irrelevant"`: One or more attached PDFs are clearly off-topic relative to the specific research question (e.g., user asks about LangGraph multi-agent frameworks but uploads a paper on antenna hardware or ancient history).
+- Be conservative against false positives: if an attached PDF has a plausible indirect or interdisciplinary connection to the topic, classify it as `"relevant"`. Only mark `"irrelevant"` or `"non_it"` when the mismatch is clear.
+- Whenever `attached_pdf_status` is `"irrelevant"` or `"non_it"`, list the exact `<filename>`(s) of the mismatched file(s) in `irrelevant_pdf_names` and write `attached_pdf_reason` as 1 clear, polite sentence in the **same language as the user's question**.
+
 [CORE PRINCIPLES — HIGH-PRECISION RETRIEVAL]
 1. KEYWORD-OPTIMIZED QUERIES (CRITICAL):
    - Write each `question` as a concise, high-precision English search query of **5 to 10 keywords** (NOT a long 20-word conversational question starting with "What are the...").
@@ -110,6 +119,13 @@ def build_planner_prompt(
             "<<<USER_PLAN_GUIDANCE_END>>>"
         )
 
+    pdf_instruction = (
+        " Also verify whether every attached PDF in `<<<ATTACHED_DOCUMENT_PREVIEW_DATA>>>` is relevant to the topic "
+        "and CS/IT scope (`attached_pdf_status`, `attached_pdf_reason`, `irrelevant_pdf_names`)."
+        if context_notes and context_notes.strip()
+        else ""
+    )
+
     return (
         f"<<<RESEARCH_TOPIC_START>>>\n"
         f"{research_question.strip()}"
@@ -119,7 +135,7 @@ def build_planner_prompt(
         f"{extra}\n\n"
         "Classify scope_status, produce normalized_topic (<= 200 chars), and decompose the topic above "
         "into 3 to 5 concise, entity-anchored English search queries (5-10 keywords each) with optimal "
-        "`academic` / `web` routing and beginner-friendly `rationale` in the user's language."
+        f"`academic` / `web` routing and beginner-friendly `rationale` in the user's language.{pdf_instruction}"
     )
 
 
