@@ -3,7 +3,7 @@
 ### Hệ thống Hỗ trợ Khảo sát, Phân tích và Tổng hợp Tài liệu Khoa học ngành CNTT bằng AI Agent
 
 > **Đồ án 3 (Capstone Project 3) — Đại học Bách Khoa Hà Nội (HUST)**  
-> **Sinh viên thực hiện:** Nguyễn Đình Hoàng (20235086), Lục Anh Tuấn (20235237)  
+> **Sinh viên thực hiện:** Nguyễn Đình Hoàng (20235086) 
 > **Giảng viên hướng dẫn:** TS. Nguyễn Thị Oanh
 
 ---
