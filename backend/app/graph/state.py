@@ -146,6 +146,7 @@ class DeepResearchState(TypedDict, total=False):
     # Backward compatibility alias for scaffold
     sources_found: Annotated[list[SourceMetadata], _merge_unique_sources]
     approved_source_ids: list[str]                         # REF_X IDs selected in HITL 2
+    latest_new_source_ids: list[str]                       # Only source_ids discovered in the latest search loop
 
     # ═══ Reading & Ingestion ═══
     # Primary field per Spec 02: `documents`

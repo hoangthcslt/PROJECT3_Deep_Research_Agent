@@ -60,6 +60,40 @@ def _sanitize_cite_key(ref_id: str, fallback_index: int) -> str:
     return cleaned or f"REF_{fallback_index}"
 
 
+_CITE_TAG_RE = re.compile(r"\[\^(REF_[\w-]+)\]")
+
+
+def filter_citations_by_markdown(
+    citations: list[dict[str, Any]],
+    markdown_content: str,
+) -> list[dict[str, Any]]:
+    """
+    Return only sources actually cited (`[^REF_X]`) in the report body (Sections 1–4),
+    preserving exact first-appearance order.
+    """
+    if not citations or not markdown_content:
+        return []
+
+    from app.services.report_sections import strip_references_section_from_report
+
+    body = strip_references_section_from_report(markdown_content)
+    by_id: dict[str, dict[str, Any]] = {}
+    for src in citations:
+        sid = str(src.get("source_id") or src.get("ref_id") or "").strip()
+        if sid:
+            by_id[sid] = src
+
+    ordered: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for match in _CITE_TAG_RE.finditer(body):
+        ref_id = match.group(1)
+        if ref_id not in seen and ref_id in by_id:
+            seen.add(ref_id)
+            ordered.append(by_id[ref_id])
+
+    return ordered
+
+
 def generate_bibtex(citations: list[dict[str, Any]]) -> str:
     """
     Build a valid BibTeX file from session source citations.

@@ -145,9 +145,10 @@ class ApiService {
     return this.request<GraphData>(`/research/${sessionId}/graph`);
   }
 
-  /** GET /graph/node/{nodeId} */
-  async getGraphNodeDetail(nodeId: string): Promise<GraphNodeDetail> {
-    return this.request<GraphNodeDetail>(`/graph/node/${encodeURIComponent(nodeId)}`);
+  /** GET /graph/node/{nodeId}?session_id=... */
+  async getGraphNodeDetail(nodeId: string, sessionId?: string): Promise<GraphNodeDetail> {
+    const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+    return this.request<GraphNodeDetail>(`/graph/node/${encodeURIComponent(nodeId)}${query}`);
   }
 }
 

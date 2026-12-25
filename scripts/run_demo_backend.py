@@ -384,7 +384,10 @@ def install_demo_doubles(delay_scale: float = 1.0) -> None:
     async def fake_get_graph(session_id: str) -> dict[str, Any]:
         return {"enabled": True, "nodes": demo_nodes, "links": demo_links}
 
-    async def fake_get_node_detail(node_id: str) -> dict[str, Any] | None:
+    async def fake_get_node_detail(
+        node_id: str,
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None:
         node = next((n for n in demo_nodes if n["id"] == node_id), None)
         if not node:
             return None
@@ -459,7 +462,10 @@ def install_golden_replay_doubles(
     async def fake_get_graph(session_id: str) -> dict[str, Any]:
         return store.build_graph_payload()
 
-    async def fake_get_node_detail(node_id: str) -> dict[str, Any] | None:
+    async def fake_get_node_detail(
+        node_id: str,
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None:
         graph_data = store.build_graph_payload()
         nodes = graph_data["nodes"]
         links = graph_data["links"]

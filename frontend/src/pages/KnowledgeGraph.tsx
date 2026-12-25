@@ -270,14 +270,14 @@ export default function KnowledgeGraph() {
     setNodeDetail(null);
     if (!node?.id) return;
     try {
-      const detail = await api.getGraphNodeDetail(node.id);
+      const detail = await api.getGraphNodeDetail(node.id, sessionId);
       if (detail.enabled && detail.node) {
         setNodeDetail(detail);
       }
     } catch {
       // Fall back smoothly to client-side neighborhood computed from graphData
     }
-  }, []);
+  }, [sessionId]);
 
   const handleNodeClick = useCallback(
     (rawNode: unknown) => {

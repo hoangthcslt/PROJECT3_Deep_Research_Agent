@@ -361,18 +361,100 @@ def prune_uncited_claim_sentences(
     return cleaned.strip()
 
 
+def strip_dead_link_citations_with_stats(
+    report_markdown: str,
+    dead_source_ids: list[str],
+) -> tuple[str, int]:
+    """
+    Remove inline citation tags referencing sources whose URLs/DOIs failed verification.
+
+    Rule 1 (No Citation, No Claim):
+    - If a prose/list/blockquote sentence still retains at least one live `[^REF_Y]` citation
+      after removing dead tags, keep the sentence with only the dead tag(s) removed.
+    - If removing dead tag(s) leaves a sentence with ZERO citations, prune that entire
+      sentence cleanly and count it in `pruned_sentences_count`.
+    - Markdown headings, code blocks, Section 5 (rebuilt deterministically), and table
+      column structures are preserved safely (dead tags inside table rows are stripped
+      without dropping table columns).
+    """
+    if not report_markdown or not dead_source_ids:
+        return report_markdown, 0
+
+    dead_set = set(dead_source_ids)
+    dead_pattern = re.compile(
+        r"\[\^(" + "|".join(re.escape(sid) for sid in sorted(dead_set)) + r")\]"
+    )
+    any_cite_pattern = re.compile(r"\[\^REF_[\w\-]+\]")
+
+    out_lines: list[str] = []
+    in_code_block = False
+    in_references_section = False
+    pruned_count = 0
+
+    for line in report_markdown.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_code_block = not in_code_block
+            out_lines.append(line)
+            continue
+        if in_code_block:
+            out_lines.append(line)
+            continue
+        if stripped.startswith("## "):
+            in_references_section = bool(
+                re.match(r"^##\s*(?:5\b|tài liệu tham khảo|references|bibliography)", stripped, re.IGNORECASE)
+            )
+            out_lines.append(line)
+            continue
+        if in_references_section or not stripped or stripped.startswith("#"):
+            out_lines.append(line)
+            continue
+        if stripped.startswith("|"):
+            # Preserve Markdown table geometry; only strip dead inline tags inside cells
+            out_lines.append(re.sub(r"[ \t]{2,}", " ", dead_pattern.sub("", line)))
+            continue
+        if not dead_pattern.search(line):
+            out_lines.append(line)
+            continue
+
+        prefix_match = re.match(r"^(\s*(?:[-*+]|\d+\.|>)\s+)(.*)$", line)
+        line_prefix = prefix_match.group(1) if prefix_match else ""
+        body_text = prefix_match.group(2) if prefix_match else line
+
+        sentences = _split_line_into_sentences(body_text)
+        if not sentences:
+            cleaned_line = re.sub(r"[ \t]{2,}", " ", dead_pattern.sub("", line)).strip()
+            out_lines.append(cleaned_line)
+            continue
+
+        kept: list[str] = []
+        for sent in sentences:
+            if not dead_pattern.search(sent):
+                kept.append(sent)
+                continue
+            stripped_sent = re.sub(r"[ \t]{2,}", " ", dead_pattern.sub("", sent))
+            stripped_sent = re.sub(r"\s+([.,;:!?])", r"\1", stripped_sent).strip()
+            if any_cite_pattern.search(stripped_sent):
+                kept.append(stripped_sent)
+            else:
+                pruned_count += 1
+
+        if kept:
+            out_lines.append(f"{line_prefix}{' '.join(kept)}")
+
+    cleaned = "\n".join(out_lines)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip(), pruned_count
+
+
 def strip_dead_link_citations(
     report_markdown: str,
     dead_source_ids: list[str],
 ) -> str:
-    """Remove inline citation tags referencing sources whose URLs/DOIs failed verification."""
-    if not report_markdown or not dead_source_ids:
-        return report_markdown
-
-    sanitized = report_markdown
-    for sid in dead_source_ids:
-        sanitized = re.sub(rf"\[\^{re.escape(sid)}\]", "", sanitized)
-    return re.sub(r"[ \t]{2,}", " ", sanitized)
+    """Remove inline citation tags referencing dead sources and prune now-uncited sentences."""
+    cleaned, _ = strip_dead_link_citations_with_stats(report_markdown, dead_source_ids)
+    return cleaned
 
 
 def audit_report_citations(

@@ -10,7 +10,11 @@ import logging
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import PlainTextResponse, Response
 
-from app.services.export_service import generate_bibtex, render_markdown_to_pdf_bytes
+from app.services.export_service import (
+    filter_citations_by_markdown,
+    generate_bibtex,
+    render_markdown_to_pdf_bytes,
+)
 from app.services.session_runner import SessionNotFoundError, session_runner
 
 logger = logging.getLogger(__name__)
@@ -49,7 +53,8 @@ async def export_report(
         )
 
     if format == "bib":
-        bib_content = generate_bibtex(citations)
+        cited_only = filter_citations_by_markdown(citations, markdown_content)
+        bib_content = generate_bibtex(cited_only)
         return PlainTextResponse(
             content=bib_content,
             media_type="application/x-bibtex; charset=utf-8",

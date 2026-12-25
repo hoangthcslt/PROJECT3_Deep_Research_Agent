@@ -318,32 +318,66 @@ class Neo4jService:
 
         return {"enabled": True, "nodes": [], "links": []}
 
-    async def get_node_detail(self, node_id: str) -> dict[str, Any] | None:
+    async def get_node_detail(
+        self,
+        node_id: str,
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None:
         """
         Retrieve properties and 1-hop neighbors for a single graph node by elementId (UC-09).
-        Returns `{"enabled": False}` if Neo4j is disabled, or None if node not found.
+        When `session_id` is supplied, both the target node and all returned 1-hop neighbors
+        are strictly scoped to that session (shared Author/Concept nodes are allowed only when
+        connected to `session_id`, never leaking Source/Finding nodes from other sessions).
+        Returns `{"enabled": False}` if Neo4j is disabled, or None if node not found / out of scope.
         """
         if not self.enabled or self.driver is None:
             return {"enabled": False}
 
-        query = """
-        MATCH (n)
-        WHERE elementId(n) = $node_id
-        OPTIONAL MATCH (n)-[r]-(m)
-        RETURN {
-            id: elementId(n),
-            label: labels(n)[0],
-            properties: properties(n)
-        } as node,
-        collect(DISTINCT {
-            id: elementId(m),
-            label: labels(m)[0],
-            relationship: type(r),
-            properties: properties(m)
-        }) as neighbors
-        """
+        if session_id:
+            query = """
+            MATCH (n)
+            WHERE elementId(n) = $node_id
+              AND (
+                n.session_id = $session_id
+                OR (n.session_id IS NULL AND EXISTS { MATCH (n)-[]-(s) WHERE s.session_id = $session_id })
+              )
+            OPTIONAL MATCH (n)-[r]-(m)
+            WHERE m.session_id = $session_id
+               OR (m.session_id IS NULL AND EXISTS { MATCH (m)-[]-(s2) WHERE s2.session_id = $session_id })
+            RETURN {
+                id: elementId(n),
+                label: labels(n)[0],
+                properties: properties(n)
+            } as node,
+            collect(DISTINCT {
+                id: elementId(m),
+                label: labels(m)[0],
+                relationship: type(r),
+                properties: properties(m)
+            }) as neighbors
+            """
+            params: dict[str, Any] = {"node_id": node_id, "session_id": session_id}
+        else:
+            query = """
+            MATCH (n)
+            WHERE elementId(n) = $node_id
+            OPTIONAL MATCH (n)-[r]-(m)
+            RETURN {
+                id: elementId(n),
+                label: labels(n)[0],
+                properties: properties(n)
+            } as node,
+            collect(DISTINCT {
+                id: elementId(m),
+                label: labels(m)[0],
+                relationship: type(r),
+                properties: properties(m)
+            }) as neighbors
+            """
+            params = {"node_id": node_id}
+
         async with self.driver.session(database=self.database) as session:
-            result = await session.run(query, node_id=node_id)
+            result = await session.run(query, **params)
             record = await result.single()
             if not record or not record["node"]:
                 return None

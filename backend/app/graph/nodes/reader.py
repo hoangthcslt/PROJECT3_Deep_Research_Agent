@@ -89,6 +89,7 @@ async def reader_node(
     # Filter to approved sources not yet ingested in prior loops
     is_targeted = bool(state.get("targeted_re_search_active", False))
     targeted_new_set = set(state.get("targeted_new_source_ids") or [])
+    latest_new_set = set(state.get("latest_new_source_ids") or [])
     if is_targeted and targeted_new_set:
         sources_to_read = [
             s
@@ -96,11 +97,18 @@ async def reader_node(
             if s.source_id in targeted_new_set and s.source_id not in already_read_ids
         ]
     else:
-        sources_to_read = [
+        unread_approved = [
             s
             for s in all_sources
             if s.source_id in approved_ids and s.source_id not in already_read_ids
         ]
+        if already_read_ids and latest_new_set:
+            # On follow-up search loops, prioritize newly discovered sources before older unread backlog
+            new_batch = [s for s in unread_approved if s.source_id in latest_new_set]
+            backlog = [s for s in unread_approved if s.source_id not in latest_new_set]
+            sources_to_read = [*new_batch, *backlog]
+        else:
+            sources_to_read = unread_approved
 
     documents_read: list[dict[str, Any]] = []
     extra_sources: list[SourceMetadata] = []
@@ -322,6 +330,7 @@ async def reader_node(
         "sources_found": extra_sources,
         "documents": documents_read,
         "documents_read": documents_read,
+        "latest_new_source_ids": [],
         "status": "EXTRACTING",
         "errors": errors,
     }

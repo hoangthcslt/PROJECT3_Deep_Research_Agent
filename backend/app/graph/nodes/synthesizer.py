@@ -26,7 +26,7 @@ from app.guardrails.citation_guard import (
     audit_report_citations,
     extract_inline_citations,
     prune_uncited_claim_sentences,
-    strip_dead_link_citations,
+    strip_dead_link_citations_with_stats,
     verify_all_source_links,
     verify_evidence_in_documents,
 )
@@ -398,6 +398,7 @@ async def synthesizer_node(
         )
         link_status: dict[str, bool] = {}
         dead_link_source_ids: list[str] = []
+        dead_link_sentences_pruned = 0
 
         if should_verify_links and sources:
             cited_ids = extract_inline_citations(sanitized_report)
@@ -410,12 +411,14 @@ async def synthesizer_node(
                 )
                 if dead_link_source_ids:
                     logger.warning(
-                        "🛡️ CitationGuard: Stripping dead-link citations: %s",
+                        "🛡️ CitationGuard: Stripping dead-link citations & pruning now-uncited claims: %s",
                         dead_link_source_ids,
                     )
-                    sanitized_report = strip_dead_link_citations(
-                        sanitized_report,
-                        dead_link_source_ids,
+                    sanitized_report, dead_link_sentences_pruned = (
+                        strip_dead_link_citations_with_stats(
+                            sanitized_report,
+                            dead_link_source_ids,
+                        )
                     )
 
         # Step 5: Deterministically rebuild Section 5 (References) in Python (0 orphan citations)
@@ -425,6 +428,15 @@ async def synthesizer_node(
                 sources,
                 language=effective_lang,
             )
+
+        post_uncited_count = 0
+        if not disable_citation_guard and sources:
+            post_audit = audit_report_citations(
+                report_markdown=sanitized_report,
+                sources=sources,
+                check_uncited=True,
+            )
+            post_uncited_count = len(post_audit.uncited_claim_sentences)
 
         valid_after_links_pre = max(0, valid_cited_pre - len(dead_link_source_ids))
         pre_guard_validity_rate = (
@@ -449,11 +461,18 @@ async def synthesizer_node(
             "pre_guard_citation_validity_rate": pre_guard_validity_rate,
             "hallucinated_source_ids": hallucinated_ids,
             "dead_link_source_ids": dead_link_source_ids,
-            "uncited_claim_sentences_pruned": len(uncited_sentences),
+            "dead_link_sentences_pruned": dead_link_sentences_pruned,
+            "uncited_claim_sentences_pruned": len(uncited_sentences) + dead_link_sentences_pruned,
+            "remaining_uncited_claim_sentences": post_uncited_count,
             "unverified_evidence_count": len(unverified_evidence_claims),
             "link_status": link_status,
             "citation_validity_rate": validity_rate,
-            "is_valid": (validity_rate >= 1.0 and not uncited_sentences),
+            "is_valid": (
+                validity_rate >= 1.0
+                and not uncited_sentences
+                and dead_link_sentences_pruned == 0
+                and post_uncited_count == 0
+            ),
         }
 
         # Step 6: Append immutable snapshot to draft_history
@@ -480,7 +499,7 @@ async def synthesizer_node(
 
         logger.info(
             "📝 Synthesizer: Generated v%d (%s, %d chars, %d/%d valid citations, %d hallucinated pruned, "
-            "%d dead links stripped, %d uncited pruned)",
+            "%d dead links stripped (%d sentences pruned), %d uncited pruned)",
             version_num,
             "surgical" if use_surgical else entry_mode,
             len(sanitized_report),
@@ -488,6 +507,7 @@ async def synthesizer_node(
             len(final_cited_ids),
             len(hallucinated_ids),
             len(dead_link_source_ids),
+            dead_link_sentences_pruned,
             len(uncited_sentences),
         )
 
