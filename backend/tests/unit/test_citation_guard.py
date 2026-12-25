@@ -200,3 +200,31 @@ def test_audit_does_not_flag_low_coverage_abstention_meta_sentences():
     audit = audit_report_citations(report, sources, check_uncited=True)
     assert audit.uncited_claim_sentences == []
     assert audit.valid_citations_count == 1
+
+
+def test_link_check_cache_bounds_size_and_expires_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.guardrails.citation_guard as cg_mod
+
+    _LINK_CHECK_CACHE.clear()
+    monkeypatch.setattr(cg_mod, "_LINK_CHECK_CACHE_MAX_SIZE", 3)
+    monkeypatch.setattr(cg_mod, "_LINK_CHECK_CACHE_TTL_SECONDS", 10.0)
+
+    now = [100.0]
+    monkeypatch.setattr(cg_mod.time, "monotonic", lambda: now[0])
+
+    cg_mod._set_cached_link("https://a.example", True)
+    cg_mod._set_cached_link("https://b.example", True)
+    cg_mod._set_cached_link("https://c.example", False)
+    # Touch a so b becomes least recently used
+    assert cg_mod._get_cached_link("https://a.example") is True
+    cg_mod._set_cached_link("https://d.example", True)
+
+    assert len(_LINK_CHECK_CACHE) == 3
+    assert "https://b.example" not in _LINK_CHECK_CACHE
+    assert cg_mod._get_cached_link("https://a.example") is True
+
+    # Advance past TTL -> entries expire lazily
+    now[0] = 115.0
+    assert cg_mod._get_cached_link("https://a.example") is None
+    assert "https://a.example" not in _LINK_CHECK_CACHE
+    _LINK_CHECK_CACHE.clear()

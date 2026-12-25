@@ -342,29 +342,54 @@ async def test_api_cancel_and_error_codes(patched_pipeline) -> None:
 # ═══════════════════════════════════════════════════════════════
 
 def test_websocket_buffering_and_replay_last_event_id() -> None:
+    from app.services.session_runner import SessionRecord
+
     sid = "ws-replay-test-session"
     ws_manager.clear_session(sid)
+    session_runner.reset_for_tests(graph=build_research_graph(checkpointer=MemorySaver()))
+    session_runner._sessions[sid] = SessionRecord(
+        session_id=sid,
+        research_question="Replay test",
+        depth="quick",
+        year_range=None,
+    )
 
-    # Pre-populate 3 events before client connects
-    asyncio.run(ws_manager.emit(sid, "PLAN_CREATED", {"count": 3}))
-    asyncio.run(ws_manager.emit(sid, "WAITING_APPROVAL", {"step": "hitl1"}))
-    asyncio.run(ws_manager.emit(sid, "SEARCHING", {"query": "LangGraph"}))
+    try:
+        # Pre-populate 3 events before client connects
+        asyncio.run(ws_manager.emit(sid, "PLAN_CREATED", {"count": 3}))
+        asyncio.run(ws_manager.emit(sid, "WAITING_APPROVAL", {"step": "hitl1"}))
+        asyncio.run(ws_manager.emit(sid, "SEARCHING", {"query": "LangGraph"}))
 
+        client = TestClient(app)
+        with client.websocket_connect(f"/ws/{sid}?last_event_id=1") as ws:
+            ev2 = ws.receive_json()
+            ev3 = ws.receive_json()
+
+            assert ev2["v"] == 1
+            assert ev2["event_id"] == 2
+            assert ev2["session_id"] == sid
+            assert ev2["type"] == "WAITING_APPROVAL"
+            assert "ts" in ev2
+
+            assert ev3["event_id"] == 3
+            assert ev3["type"] == "SEARCHING"
+    finally:
+        ws_manager.clear_session(sid)
+        session_runner.reset_for_tests(graph=None)
+
+
+def test_websocket_rejects_unknown_session() -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    session_runner.reset_for_tests(graph=build_research_graph(checkpointer=MemorySaver()))
     client = TestClient(app)
-    with client.websocket_connect(f"/ws/{sid}?last_event_id=1") as ws:
-        ev2 = ws.receive_json()
-        ev3 = ws.receive_json()
-
-        assert ev2["v"] == 1
-        assert ev2["event_id"] == 2
-        assert ev2["session_id"] == sid
-        assert ev2["type"] == "WAITING_APPROVAL"
-        assert "ts" in ev2
-
-        assert ev3["event_id"] == 3
-        assert ev3["type"] == "SEARCHING"
-
-    ws_manager.clear_session(sid)
+    try:
+        with client.websocket_connect("/ws/nonexistent-session-id") as ws:
+            with pytest.raises(WebSocketDisconnect) as exc_info:
+                ws.receive_json()
+            assert exc_info.value.code == 4404
+    finally:
+        session_runner.reset_for_tests(graph=None)
 
 
 # ═══════════════════════════════════════════════════════════════

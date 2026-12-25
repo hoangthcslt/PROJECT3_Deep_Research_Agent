@@ -168,6 +168,16 @@ async def _handle_session_websocket(
     last_event_id: int = 0,
 ) -> None:
     """Shared handler for /ws/{session_id} and legacy /ws/research/{session_id}."""
+    from app.services.session_runner import SessionNotFoundError, session_runner
+
+    try:
+        await session_runner.aget_status(session_id)
+    except SessionNotFoundError:
+        logger.warning("WebSocket rejected for unknown session=%s", session_id)
+        await websocket.accept()
+        await websocket.close(code=4404, reason="Session not found")
+        return
+
     await ws_manager.connect(session_id, websocket, last_event_id=last_event_id)
 
     async def _heartbeat_loop() -> None:

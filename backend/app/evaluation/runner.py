@@ -35,12 +35,22 @@ from app.evaluation.test_cases import (
     select_test_cases,
 )
 from app.graph.workflow import build_research_graph
-from app.models.budget import SessionBudget, estimate_gemini_cost_usd
+from app.models.budget import SessionBudget, estimate_llm_cost_usd
 from app.services.llm_service import LLMService
 
 logger = logging.getLogger(__name__)
 
 AblationMode = Literal["full", "no_reflector", "no_citation_guard", "no_hitl"]
+
+
+def _resolve_agent_model() -> str:
+    """Resolve the active agent model name across Gemini, Claude/Anthropic, and OpenAI."""
+    provider = (settings.llm_provider or "gemini").strip().lower()
+    if provider in ("claude", "anthropic"):
+        return settings.claude_model
+    if provider == "openai":
+        return settings.openai_model
+    return settings.gemini_model
 
 
 def _existing_pdf_paths(tc: BenchmarkTestCase, fixtures_dir: Path | None) -> list[str]:
@@ -142,10 +152,10 @@ async def run_single_benchmark_case(
 
     active_graph = graph or build_research_graph(checkpointer=MemorySaver())
     budget = SessionBudget(
-        max_tokens=settings.session_token_budget,
+        session_token_budget=settings.session_token_budget,
         max_loops=max_loops,
         max_rewrites=2,
-        timeout_seconds=timeout_seconds,
+        session_timeout_seconds=timeout_seconds,
     )
     config: dict[str, Any] = {
         "configurable": {
@@ -239,12 +249,12 @@ async def run_single_benchmark_case(
     in_tokens = int(final_values.get("input_tokens") or budget.input_tokens or 0)
     out_tokens = int(final_values.get("output_tokens") or budget.output_tokens or 0)
     total_tokens = int(final_values.get("tokens_used") or (in_tokens + out_tokens))
-    estimated_cost = round(
-        estimate_gemini_cost_usd(in_tokens, out_tokens)
+    raw_cost = (
+        estimate_llm_cost_usd(in_tokens, out_tokens)
         if (in_tokens or out_tokens)
-        else estimate_gemini_cost_usd(total_tokens, 0),
-        6,
+        else estimate_llm_cost_usd(total_tokens, 0)
     )
+    estimated_cost = round(raw_cost, 6) if raw_cost is not None else None
 
     state_errors = list(final_values.get("errors") or [])
     all_errors = state_errors + run_errors
@@ -264,7 +274,7 @@ async def run_single_benchmark_case(
         "mode": mode,
         "session_id": session_id,
         "agent_provider": settings.llm_provider,
-        "agent_model": settings.gemini_model if settings.llm_provider == "gemini" else settings.claude_model,
+        "agent_model": _resolve_agent_model(),
         "status": status,
         "started_at": started_at,
         "finished_at": finished_at,
@@ -362,7 +372,7 @@ async def run_benchmark_suite(
             "mode": mode,
             "runs_per_tc": runs_per_tc,
             "agent_provider": settings.llm_provider,
-            "agent_model": settings.gemini_model if settings.llm_provider == "gemini" else settings.claude_model,
+            "agent_model": _resolve_agent_model(),
             "judge_model": settings.claude_judge_model if settings.claude_api_key.strip() else settings.gemini_model,
             "summary": aggregate_benchmark_runs(ordered_runs),
             "runs": ordered_runs,

@@ -857,8 +857,11 @@ async def test_bilingual_translation_endpoint_cache_bijection_budget_and_approve
         assert translate_calls == 1
 
         # Budget < 8,000 returns 409 on uncached translation
+        from app.tools.cache import clear_translation_cache
+
         saved_tokens = rec.tokens_used
         rec.translated_drafts.clear()
+        clear_translation_cache(sid)
         rec.tokens_used = 145_000
         if rec.budget is not None:
             rec.budget.tokens_used = 145_000

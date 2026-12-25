@@ -144,17 +144,15 @@ def markdown_to_html(markdown_text: str, *, font_css: str = "") -> str:
 
     in_list = False
     in_table = False
-    table_header_done = False
 
     def _close_blocks() -> None:
-        nonlocal in_list, in_table, table_header_done
+        nonlocal in_list, in_table
         if in_list:
             html_parts.append("</ul>")
             in_list = False
         if in_table:
             html_parts.append("</tbody></table>")
             in_table = False
-            table_header_done = False
 
     for raw_line in lines:
         line = raw_line.strip()
@@ -177,7 +175,6 @@ def markdown_to_html(markdown_text: str, *, font_css: str = "") -> str:
                     html_parts.append(f"<th>{_inline_md_to_html(c)}</th>")
                 html_parts.append("</tr></thead><tbody>")
                 in_table = True
-                table_header_done = True
             else:
                 html_parts.append("<tr>")
                 for c in cells:

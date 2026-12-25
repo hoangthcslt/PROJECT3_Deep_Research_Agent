@@ -27,11 +27,16 @@ from app.config import settings
 from app.db.enums import SessionStatus
 from app.db.repository import ResearchRepository
 from app.graph.workflow import build_research_graph
-from app.models.budget import BudgetExhaustedError, SessionBudget, estimate_gemini_cost_usd
+from app.models.budget import BudgetExhaustedError, SessionBudget, estimate_llm_cost_usd
 from app.services.llm_service import LLMService
 from app.services.report_sections import (
     detect_report_language,
     translate_report_preserving_citations,
+)
+from app.tools.cache import (
+    get_cached_translation,
+    make_translation_source_hash,
+    set_cached_translation,
 )
 
 logger = logging.getLogger(__name__)
@@ -305,6 +310,7 @@ class ResearchSessionRunner:
             if markdown:
                 in_tok = int(values.get("input_tokens", record.input_tokens))
                 out_tok = int(values.get("output_tokens", record.output_tokens))
+                est_cost = estimate_llm_cost_usd(in_tok, out_tok)
                 eval_scores: dict[str, Any] = {
                     "coverage_score": float(values.get("coverage_score", record.coverage_score)),
                     "sub_question_scores": values.get("sub_question_scores", {}),
@@ -313,7 +319,7 @@ class ResearchSessionRunner:
                     "tokens_used": int(values.get("tokens_used", record.tokens_used)),
                     "input_tokens": in_tok,
                     "output_tokens": out_tok,
-                    "estimated_cost_usd": round(estimate_gemini_cost_usd(in_tok, out_tok), 6),
+                    "estimated_cost_usd": round(est_cost, 6) if est_cost is not None else None,
                     "citation_audit": values.get("citation_audit", {}),
                 }
                 try:
@@ -914,11 +920,27 @@ class ResearchSessionRunner:
                     "tokens_used": 0,
                 }
 
-            # Cache hit -> instant return with 0 LLM calls
-            if cache_key in rec.translated_drafts:
-                cached = rec.translated_drafts[cache_key]
+            # Cache hit (in-memory or persistent SQLite surviving restarts) -> instant return with 0 LLM calls
+            source_hash = make_translation_source_hash(source_markdown)
+            mem_cached = rec.translated_drafts.get(cache_key)
+            if mem_cached and mem_cached.get("_source_hash", source_hash) == source_hash:
                 return {
-                    **cached,
+                    **{k: v for k, v in mem_cached.items() if k != "_source_hash"},
+                    "cached": True,
+                    "tokens_used": 0,
+                }
+
+            disk_cached = await asyncio.to_thread(
+                get_cached_translation,
+                session_id,
+                cache_key,
+                target_language,
+                source_markdown,
+            )
+            if disk_cached is not None:
+                rec.translated_drafts[cache_key] = {**disk_cached, "_source_hash": source_hash}
+                return {
+                    **disk_cached,
                     "cached": True,
                     "tokens_used": 0,
                 }
@@ -963,7 +985,15 @@ class ResearchSessionRunner:
                 "warning": tr_res.warning,
                 "tokens_used": tr_res.total_tokens,
             }
-            rec.translated_drafts[cache_key] = payload
+            rec.translated_drafts[cache_key] = {**payload, "_source_hash": source_hash}
+            await asyncio.to_thread(
+                set_cached_translation,
+                session_id,
+                cache_key,
+                target_language,
+                source_markdown,
+                payload,
+            )
 
             await self._ws.emit(
                 session_id,
@@ -993,15 +1023,40 @@ class ResearchSessionRunner:
 
         markdown = values.get("final_report") or values.get("report_draft") or values.get("report")
         if markdown:
-            if lang in ("vi", "en"):
-                cached = rec.translated_drafts.get(f"final_{lang}")
+            if lang in ("vi", "en") and detect_report_language(str(markdown)) != lang:
+                history = list(values.get("draft_history") or [])
+                latest_ver = len(history) - 1 if history else 0
+                source_md_str = str(markdown)
+                source_hash = make_translation_source_hash(source_md_str)
+
+                cached = rec.translated_drafts.get(f"final_{lang}") or rec.translated_drafts.get(
+                    f"v{latest_ver}_{lang}"
+                )
+                if cached and cached.get("_source_hash", source_hash) != source_hash:
+                    cached = None
+
                 if not cached:
-                    history = list(values.get("draft_history") or [])
-                    latest_ver = len(history) - 1 if history else 0
-                    cached = rec.translated_drafts.get(f"v{latest_ver}_{lang}")
-                if not cached and detect_report_language(str(markdown)) != lang:
+                    for slot in (f"final_{lang}", f"v{latest_ver}_{lang}"):
+                        disk_cached = await asyncio.to_thread(
+                            get_cached_translation,
+                            session_id,
+                            slot,
+                            lang,
+                            source_md_str,
+                        )
+                        if disk_cached is not None:
+                            cached = {**disk_cached, "_source_hash": source_hash}
+                            rec.translated_drafts[slot] = cached
+                            break
+
+                if not cached:
                     cached = next(
-                        (v for v in reversed(list(rec.translated_drafts.values())) if v.get("target_language") == lang),
+                        (
+                            v
+                            for v in reversed(list(rec.translated_drafts.values()))
+                            if v.get("target_language") == lang
+                            and v.get("_source_hash", source_hash) == source_hash
+                        ),
                         None,
                     )
                 if cached and cached.get("markdown_content"):
@@ -1012,6 +1067,7 @@ class ResearchSessionRunner:
             ]
             in_tok = int(values.get("input_tokens", rec.input_tokens))
             out_tok = int(values.get("output_tokens", rec.output_tokens))
+            est_cost = estimate_llm_cost_usd(in_tok, out_tok)
             return {
                 "session_id": rec.session_id,
                 "status": rec.status,
@@ -1025,7 +1081,7 @@ class ResearchSessionRunner:
                     "tokens_used": int(values.get("tokens_used", rec.tokens_used)),
                     "input_tokens": in_tok,
                     "output_tokens": out_tok,
-                    "estimated_cost_usd": round(estimate_gemini_cost_usd(in_tok, out_tok), 6),
+                    "estimated_cost_usd": round(est_cost, 6) if est_cost is not None else None,
                     "citation_audit": values.get("citation_audit", {}),
                 },
             }
@@ -1050,6 +1106,7 @@ class ResearchSessionRunner:
         ]
         in_tok = int(values.get("input_tokens", rec.input_tokens))
         out_tok = int(values.get("output_tokens", rec.output_tokens))
+        est_cost = estimate_llm_cost_usd(in_tok, out_tok)
 
         return {
             "session_id": rec.session_id,
@@ -1064,7 +1121,7 @@ class ResearchSessionRunner:
                 "tokens_used": int(values.get("tokens_used", rec.tokens_used)),
                 "input_tokens": in_tok,
                 "output_tokens": out_tok,
-                "estimated_cost_usd": round(estimate_gemini_cost_usd(in_tok, out_tok), 6),
+                "estimated_cost_usd": round(est_cost, 6) if est_cost is not None else None,
                 "citation_audit": values.get("citation_audit", {}),
             },
         }

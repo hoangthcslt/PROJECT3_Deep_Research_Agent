@@ -29,9 +29,9 @@ Không dùng `Source.source_id` hay `Author.name` làm khóa duy nhất toàn c�
 | POST | `/api/v1/research/upload-pdf` | 01 | Upload PDF (`<= 25 MB`, `%PDF-`); `session_id` tùy chọn (upload-first lưu `_pending` trả `file_id`, hoặc gắn trực tiếp vào phiên đã tạo) |
 | POST | `/api/v1/research/start` | 01 | Tạo phiên (`question <= 2000`, `depth`, `year_from/year_to`, `urls`, `uploaded_file_ids`, `research_goal`, `auto_approve_plan`, `output_language`) |
 | GET | `/api/v1/research/{id}` | 04 | Trạng thái phiên & snapshot `pending_interrupt` |
-| WS | `/ws/{session_id}` | 04 | Stream sự kiện v1 (hỗ trợ `?last_event_id=N` để replay) |
+| WS | `/ws/{session_id}` | 04 | Stream sự kiện v1 (hỗ trợ `?last_event_id=N` để replay; đóng mã `4404` nếu phiên không tồn tại) |
 | POST | `/api/v1/research/{id}/resume` | 03,12,14 | Resume sau interrupt: `approve` (+ `selected_version`, `selected_language`), `modify` (+ `plan`), `replan` (+ `feedback`, tối đa 1 lần), `rewrite` (+ `feedback`, `sections`, `rewrite_mode: rewrite_only\|re_search`), `cancel` |
-| POST | `/api/v1/research/{id}/translate` | 08,14 | Dịch báo cáo song ngữ `vi`/`en` (Protected-Token chỉ dịch Mục 1–4, kiểm chứng song ánh `[^REF_X]`, cache theo `v{version}_{lang}`, yêu cầu dư `>= 8,000` token) |
+| POST | `/api/v1/research/{id}/translate` | 08,14 | Dịch báo cáo song ngữ `vi`/`en` (Protected-Token chỉ dịch Mục 1–4, kiểm chứng song ánh `[^REF_X]`, cache RAM + SQLite bền vững theo `sha256(source_markdown)`, yêu cầu dư `>= 8,000` token) |
 | POST | `/api/v1/research/{id}/cancel` | 03,12,14 | Hủy phiên |
 | GET | `/api/v1/research/{id}/report` | 08 | Báo cáo + trích dẫn + điểm đánh giá |
 | GET | `/api/v1/research/{id}/export?format=md\|pdf\|bib[&lang=vi\|en]` | 08,11 | Xuất `.md`, `.pdf` (UTF-8 tiếng Việt), `.bib` |

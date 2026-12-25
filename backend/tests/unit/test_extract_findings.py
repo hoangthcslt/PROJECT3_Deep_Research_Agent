@@ -108,3 +108,38 @@ async def test_extract_findings_filters_ungrounded_evidence(monkeypatch: pytest.
 
     # Budget was tracked
     assert budget.tokens_used == 150
+
+
+async def test_extract_findings_accepts_injected_llm() -> None:
+    sample_doc = "Qdrant uses HNSW graphs for fast approximate nearest neighbor search."
+    expected = ExtractedKnowledge(
+        findings=[
+            ExtractedFinding(
+                claim="Qdrant uses HNSW graphs for fast ANN search.",
+                evidence="Qdrant uses HNSW graphs for fast approximate nearest neighbor search.",
+                source_ids=[],
+                confidence_score=0.92,
+            )
+        ],
+        entities=[],
+        citations=[],
+    )
+
+    class _InjectedLLM:
+        def __init__(self) -> None:
+            self.called = False
+
+        async def generate_structured(self, **kwargs: Any) -> LLMResult[ExtractedKnowledge]:
+            self.called = True
+            return LLMResult(data=expected, input_tokens=20, output_tokens=30, total_tokens=50, model="fake")
+
+    injected = _InjectedLLM()
+    result = await extract_key_findings(
+        document_text=sample_doc,
+        research_question="How does Qdrant index vectors?",
+        source_ids=["REF_7"],
+        llm=injected,  # type: ignore[arg-type]
+    )
+    assert injected.called is True
+    assert len(result.findings) == 1
+    assert result.findings[0].source_ids == ["REF_7"]

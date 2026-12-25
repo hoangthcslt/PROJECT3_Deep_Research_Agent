@@ -22,7 +22,7 @@ from app.prompts.extract_findings_v1 import (
     EXTRACT_FINDINGS_SYSTEM_PROMPT_V1,
     EXTRACT_FINDINGS_USER_PROMPT_V1,
 )
-from app.services.llm_service import llm_service
+from app.services.llm_service import LLMService, llm_service
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,8 @@ async def extract_key_findings(
     strict_grounding: bool = True,
     source_chunks: Sequence[dict[str, Any]] | None = None,
     usage_out: dict[str, int] | None = None,
+    *,
+    llm: LLMService | None = None,
 ) -> ExtractedKnowledge:
     """
     Extract structured knowledge from document text using Gemini structured output.
@@ -81,7 +83,8 @@ async def extract_key_findings(
     )
 
     try:
-        result = await llm_service.generate_structured(
+        service = llm or llm_service
+        result = await service.generate_structured(
             prompt=user_prompt,
             response_schema=ExtractedKnowledge,
             system_instruction=EXTRACT_FINDINGS_SYSTEM_PROMPT_V1,

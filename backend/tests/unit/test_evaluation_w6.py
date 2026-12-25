@@ -492,3 +492,55 @@ async def test_embedding_service_sqlite_cache(tmp_path: Path, monkeypatch: pytes
     assert len(v3) == 3 and call_count == 2
 
 
+def test_runner_model_resolution_and_provider_cost_estimation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.config import settings
+    from app.evaluation.runner import _resolve_agent_model
+    from app.models.budget import estimate_llm_cost_usd
+
+    monkeypatch.setattr(settings, "llm_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_model", "gemini-2.5-flash")
+    assert _resolve_agent_model() == "gemini-2.5-flash"
+    assert estimate_llm_cost_usd(1_000_000, 1_000_000) == pytest.approx(2.80, abs=1e-6)
+
+    monkeypatch.setattr(settings, "llm_provider", "openai")
+    monkeypatch.setattr(settings, "openai_model", "gpt-6-luna")
+    assert _resolve_agent_model() == "gpt-6-luna"
+    assert estimate_llm_cost_usd(1_000_000, 1_000_000) == pytest.approx(0.60, abs=1e-6)
+
+    monkeypatch.setattr(settings, "openai_model", "custom-unknown-model")
+    assert estimate_llm_cost_usd(100_000, 50_000) is None
+
+    monkeypatch.setattr(settings, "llm_provider", "claude")
+    monkeypatch.setattr(settings, "claude_model", "claude-haiku-5-5")
+    assert _resolve_agent_model() == "claude-haiku-5-5"
+    assert estimate_llm_cost_usd(100_000, 50_000) is None
+
+
+@pytest.mark.asyncio
+async def test_runner_passes_real_session_budget_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.evaluation.runner import run_single_benchmark_case
+
+    captured_budgets: list[Any] = []
+
+    class _BudgetCaptureGraph:
+        async def astream(self, inp: Any, config: dict[str, Any]) -> Any:
+            captured_budgets.append(config["configurable"]["budget"])
+            yield {"step": 1}
+
+        def get_state(self, config: dict[str, Any]) -> Any:
+            return SimpleNamespace(next=(), tasks=(), values={"status": "COMPLETED", "errors": []})
+
+    await run_single_benchmark_case(
+        select_test_cases(["TC01"])[0],
+        run_index=1,
+        graph=_BudgetCaptureGraph(),
+        timeout_seconds=77,
+    )
+    assert len(captured_budgets) == 1
+    assert captured_budgets[0].session_timeout_seconds == 77
+
+

@@ -282,3 +282,81 @@ async def test_rate_limiter_prunes_idle_buckets() -> None:
 
     # Only the bucket of the latest caller is left; idle ones were swept.
     assert len(middleware._hits) <= 1
+
+
+# ── 5. Persistent translation cache survives backend restarts ────
+
+
+@pytest.mark.asyncio
+async def test_translation_cache_persists_across_in_memory_reset() -> None:
+    from app.models.schemas import SourceMetadata
+    from app.services.session_runner import SessionRecord
+
+    llm_calls = 0
+
+    class _FakeTranslateLLM:
+        async def generate_text(self, prompt: str, **kwargs: Any) -> LLMResult[str]:
+            nonlocal llm_calls
+            llm_calls += 1
+            return LLMResult(
+                data="# Survey\n\n## 1. Executive Summary\nLangGraph supports checkpoints [^REF_1].\n",
+                input_tokens=100,
+                output_tokens=50,
+                total_tokens=150,
+                model="fake",
+            )
+
+    source_md = (
+        "# Khảo sát\n\n## 1. Tóm tắt Điều hành\n"
+        "LangGraph hỗ trợ checkpoint bền vững [^REF_1].\n\n"
+        "## 5. Tài liệu Tham khảo\n"
+        "- [^REF_1]: Alice, \"Graphs\", 2024\n"
+    )
+    sources = [SourceMetadata(source_id="REF_1", title="Graphs", authors=["Alice"], year=2024, source_type="paper")]
+
+    class _StaticGraph:
+        def get_state(self, config: dict[str, Any]) -> Any:
+            return type(
+                "Snap",
+                (),
+                {
+                    "values": {
+                        "status": "COMPLETED",
+                        "final_report": source_md,
+                        "report_draft": source_md,
+                        "sources": sources,
+                        "draft_history": [{"version": 0, "markdown": source_md, "language": "vi"}],
+                    },
+                    "tasks": (),
+                },
+            )()
+
+    session_runner.reset_for_tests(graph=_StaticGraph())
+    session_runner._sessions["tr-persist-1"] = SessionRecord(
+        session_id="tr-persist-1",
+        research_question="LangGraph",
+        depth="quick",
+        year_range=None,
+        status="COMPLETED",
+        tokens_used=1000,
+        budget=SessionBudget(tokens_used=1000),
+    )
+
+    first = await session_runner.translate_report("tr-persist-1", "en", llm=_FakeTranslateLLM())  # type: ignore[arg-type]
+    assert first["cached"] is False
+    assert llm_calls == 1
+
+    # Simulate backend restart: clear in-memory SessionRecord.translated_drafts
+    session_runner._sessions["tr-persist-1"].translated_drafts.clear()
+
+    second = await session_runner.translate_report("tr-persist-1", "en", llm=_FakeTranslateLLM())  # type: ignore[arg-type]
+    assert second["cached"] is True
+    assert second["tokens_used"] == 0
+    assert llm_calls == 1  # served from SQLite without re-calling LLM
+
+    # Export lookup with lang="en" also restores from SQLite after restart
+    session_runner._sessions["tr-persist-1"].translated_drafts.clear()
+    exported = await session_runner.aget_report_data("tr-persist-1", lang="en")
+    assert exported is not None
+    assert "Executive Summary" in exported["markdown_content"]
+    session_runner.reset_for_tests(graph=None)

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import logging
 import re
+import time
+from collections import OrderedDict
 from typing import Any
 
 import httpx
@@ -22,8 +24,30 @@ from app.models.schemas import ExtractedFinding, SourceMetadata
 
 logger = logging.getLogger(__name__)
 
-# In-memory cache for link checks within session/process
-_LINK_CHECK_CACHE: dict[str, bool] = {}
+# Bounded LRU + TTL cache for link checks within process (prevents unbounded RAM growth)
+_LINK_CHECK_CACHE_MAX_SIZE = 1024
+_LINK_CHECK_CACHE_TTL_SECONDS = 3600.0
+_LINK_CHECK_CACHE: OrderedDict[str, tuple[bool, float]] = OrderedDict()
+
+
+def _get_cached_link(url: str) -> bool | None:
+    entry = _LINK_CHECK_CACHE.get(url)
+    if entry is None:
+        return None
+    is_ok, cached_at = entry
+    if time.monotonic() - cached_at > _LINK_CHECK_CACHE_TTL_SECONDS:
+        _LINK_CHECK_CACHE.pop(url, None)
+        return None
+    _LINK_CHECK_CACHE.move_to_end(url)
+    return is_ok
+
+
+def _set_cached_link(url: str, is_ok: bool) -> None:
+    now = time.monotonic()
+    _LINK_CHECK_CACHE[url] = (is_ok, now)
+    _LINK_CHECK_CACHE.move_to_end(url)
+    while len(_LINK_CHECK_CACHE) > _LINK_CHECK_CACHE_MAX_SIZE:
+        _LINK_CHECK_CACHE.popitem(last=False)
 
 # Realistic browser headers prevent false-positive dead-link blocks on anti-bot hosts (e.g., Medium, IEEE, Cloudflare)
 _BROWSER_LINK_CHECK_HEADERS: dict[str, str] = {
@@ -196,8 +220,9 @@ async def check_single_link(
     if not url or not url.startswith("http"):
         return False
 
-    if url in _LINK_CHECK_CACHE:
-        return _LINK_CHECK_CACHE[url]
+    cached = _get_cached_link(url)
+    if cached is not None:
+        return cached
 
     close_client = False
     if client is None:
@@ -212,7 +237,7 @@ async def check_single_link(
         try:
             head_resp = await client.head(url)
             if 200 <= head_resp.status_code < 400:
-                _LINK_CHECK_CACHE[url] = True
+                _set_cached_link(url, True)
                 return True
         except (httpx.RequestError, httpx.HTTPStatusError):
             pass
@@ -224,10 +249,10 @@ async def check_single_link(
                     200 <= get_resp.status_code < 400
                     or get_resp.status_code in _ALIVE_OR_BOT_GATED_STATUSES
                 )
-                _LINK_CHECK_CACHE[url] = is_ok
+                _set_cached_link(url, is_ok)
                 return is_ok
         except (httpx.RequestError, httpx.HTTPStatusError):
-            _LINK_CHECK_CACHE[url] = False
+            _set_cached_link(url, False)
             return False
 
     finally:

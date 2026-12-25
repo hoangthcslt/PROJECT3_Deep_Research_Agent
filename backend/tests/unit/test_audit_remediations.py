@@ -557,6 +557,7 @@ async def test_session_runner_persists_to_db_and_recovers_after_restart(
             )
 
     fake_llm = _MiniLLM()
+    monkeypatch.setattr("app.config.settings.llm_provider", "gemini")
     monkeypatch.setattr("app.graph.nodes.planner.default_llm_service", fake_llm)
     monkeypatch.setattr("app.graph.nodes.reflector.default_llm_service", fake_llm)
     monkeypatch.setattr("app.graph.nodes.synthesizer.default_llm_service", fake_llm)

@@ -321,9 +321,13 @@ export function useResearchWebSocket(
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (cancelled || wsRef.current !== ws) return;
         setIsConnected(false);
+        if (event.code === 4404) {
+          setErrorMessage("Phiên nghiên cứu không tồn tại.");
+          return;
+        }
         if (!isUnmountedRef.current) {
           reconnectTimerRef.current = window.setTimeout(() => {
             retryDelay = Math.min(retryDelay * 1.5, 8000);

@@ -29,6 +29,10 @@ from app.config import settings
 GEMINI_FLASH_INPUT_USD_PER_MILLION = 0.30
 GEMINI_FLASH_OUTPUT_USD_PER_MILLION = 2.50
 
+# Reference pricing documented in backend/.env.example for the default OpenAI model
+OPENAI_LUNA_INPUT_USD_PER_MILLION = 0.10
+OPENAI_LUNA_OUTPUT_USD_PER_MILLION = 0.50
+
 
 def estimate_gemini_cost_usd(
     input_tokens: int,
@@ -44,6 +48,34 @@ def estimate_gemini_cost_usd(
     in_cost = (max(0, input_tokens) / 1_000_000.0) * input_rate_per_million
     out_cost = (max(0, output_tokens) / 1_000_000.0) * output_rate_per_million
     return in_cost + out_cost
+
+
+def estimate_llm_cost_usd(
+    input_tokens: int,
+    output_tokens: int,
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+) -> float | None:
+    """
+    Estimate USD cost using documented reference rates for the active provider/model.
+
+    Returns `None` instead of silently applying Gemini pricing when no reference rate
+    is documented for the configured provider/model (e.g., Claude or custom OpenAI models).
+    """
+    active_provider = (provider or settings.llm_provider or "gemini").strip().lower()
+    if active_provider == "gemini":
+        return estimate_gemini_cost_usd(input_tokens, output_tokens)
+    if active_provider == "openai":
+        active_model = (model or settings.openai_model or "").strip().lower().rsplit("/", 1)[-1]
+        if active_model.startswith("gpt-6-luna"):
+            return estimate_gemini_cost_usd(
+                input_tokens,
+                output_tokens,
+                input_rate_per_million=OPENAI_LUNA_INPUT_USD_PER_MILLION,
+                output_rate_per_million=OPENAI_LUNA_OUTPUT_USD_PER_MILLION,
+            )
+    return None
 
 
 class BudgetExhaustedError(RuntimeError):
@@ -225,17 +257,18 @@ class SessionBudget(BaseModel):
         return True
 
     @property
-    def estimated_cost_usd(self) -> float:
-        """Estimated USD cost for recorded input/output tokens."""
-        return estimate_gemini_cost_usd(self.input_tokens, self.output_tokens)
+    def estimated_cost_usd(self) -> float | None:
+        """Estimated USD cost using documented reference rates for the active provider, or None."""
+        return estimate_llm_cost_usd(self.input_tokens, self.output_tokens)
 
     def get_summary(self) -> dict[str, Any]:
         """Return structured summary of session budget consumption."""
+        est_cost = self.estimated_cost_usd
         return {
             "tokens_used": f"{self.tokens_used}/{self.session_token_budget}",
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
-            "estimated_cost_usd": round(self.estimated_cost_usd, 6),
+            "estimated_cost_usd": round(est_cost, 6) if est_cost is not None else None,
             "loop_count": f"{self.loop_count}/{self.max_loops}",
             "rewrite_count": f"{self.rewrite_count}/{self.max_rewrites}",
             "elapsed_seconds": round(self.elapsed_seconds, 2),

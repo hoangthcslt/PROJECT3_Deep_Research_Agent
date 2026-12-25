@@ -52,7 +52,9 @@ def _is_loopback(address: Any) -> bool:
 
 @pytest.fixture(autouse=True)
 def _block_network_in_unit_tests(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> Iterator[None]:
     """Block non-loopback socket connections for tests marked `unit`."""
     if request.node.get_closest_marker("unit") is None:
@@ -75,6 +77,7 @@ def _block_network_in_unit_tests(
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
     monkeypatch.setattr("app.config.settings.enable_live_citation_link_check", False)
+    monkeypatch.setattr("app.tools.cache._TRANSLATION_CACHE_DB", tmp_path / "translation_cache.sqlite")
 
     # Clear FastAPI in-memory rate-limit counters between unit tests so cumulative
     # test requests from 127.0.0.1 never spill over into unrelated tests with 429.
